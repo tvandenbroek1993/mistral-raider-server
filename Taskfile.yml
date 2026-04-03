@@ -17,9 +17,9 @@ tasks:
       - ansible-playbook ansible/playbook.yml -v
 
   key:
-    desc: ssh-add default deploy key for this repo
+    desc: ssh-add deploy key (set SSH_KEY_PATH or defaults to ~/.ssh/id_ed25519)
     cmds:
-      - ssh-add ~/.ssh/raiders-server-admin_ed25519
+      - ssh-add ${SSH_KEY_PATH:-~/.ssh/id_ed25519}
 
   setup:
     desc: ansible-galaxy collection install (ansible.posix, community.general)

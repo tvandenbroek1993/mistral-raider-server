@@ -29,7 +29,7 @@ See [Taskfile.yml](../../../Taskfile.yml) and `task --list`:
 | `task ping` | `ansible all -m ping` |
 | `task deploy` | `ansible-playbook ansible/playbook.yml` |
 | `task deploy-v` | same with `-v` |
-| `task key` | `ssh-add ~/.ssh/raiders-server-admin_ed25519` |
+| `task key` | `ssh-add $SSH_KEY_PATH` (default `~/.ssh/id_ed25519`) |
 | `task setup` | galaxy install collections |
 
 ## Playbooks

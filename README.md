@@ -8,12 +8,13 @@ Ansible config voor de Raiders-server (`10.0.22.158`, Ubuntu 25.10).
 brew install ansible go-task                          # eenmalig
 task setup                                            # ansible collections installeren
 ssh-keygen -t ed25519 -C "raiders-server-admin" \
-  -f ~/.ssh/raiders-server-admin_ed25519              # eenmalig: key aanmaken
-task key                                              # key in agent laden
+  -f ~/.ssh/<your-key>                                # eenmalig: key aanmaken
+ssh-add ~/.ssh/<your-key>                             # key in agent laden
 task ping                                             # verbinding testen
 task deploy                                           # playbook draaien (deploy-v voor verbose)
 ```
 
+> `task key` gebruikt `$SSH_KEY_PATH` (default `~/.ssh/id_ed25519`). Override: `SSH_KEY_PATH=~/.ssh/mijn_key task key`.  
 > Public key nog niet op de server? Zie **Server bootstrap**.  
 > Alle taken: `task --list` — definities in [Taskfile.yml](Taskfile.yml).
 
@@ -53,7 +54,7 @@ sudo chmod 0440 /etc/sudoers.d/ansible
 | Symptoom | Oplossing |
 |----------|-----------|
 | `Unable to parse inventory.ini` | Draai Ansible vanuit de **repo-root**. |
-| `Permission denied (publickey)` | Key niet in agent? `ssh-add ~/.ssh/raiders-server-admin_ed25519` |
+| `Permission denied (publickey)` | Key niet in agent? `ssh-add ~/.ssh/<your-key>` |
 | `Connection refused` | VPN aan? Juiste netwerk? |
 | `sudo-rs: can't do that` | Sudoers incompleet — zie bootstrap stap. |
 | `Timeout waiting for privilege escalation` | Zelfde; `sudo-rs` blokkeert zonder TTY. |

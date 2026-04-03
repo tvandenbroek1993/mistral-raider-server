@@ -26,15 +26,15 @@ Ansible connects as `ansible` unless you override the play (e.g. bootstrap playb
 
 ## Prerequisites
 
-1. **Private key** — each admin uses their own key; common path `~/.ssh/raiders-server-admin_ed25519`. The **public** key must be in `authorized_keys` on the server for the account you use (`ansible` and/or `dataraider`).
+1. **Private key** — each admin uses their own key (e.g. `~/.ssh/id_ed25519` or any custom name). The **public** key must be in `authorized_keys` on the server for the account you use (`ansible` and/or `dataraider`).
 
 2. **Passphrase** — if the key has a passphrase, load it before Ansible/non-interactive SSH:
 
    ```bash
-   ssh-add ~/.ssh/raiders-server-admin_ed25519
+   ssh-add ~/.ssh/<your-key>
    ```
 
-   Or run `task key` from repo root ([Taskfile.yml](../../../Taskfile.yml)).
+   Or run `task key` (uses `$SSH_KEY_PATH`, defaults to `~/.ssh/id_ed25519`; see [Taskfile.yml](../../../Taskfile.yml)).
 
 3. **Host key** — first connect may prompt to accept. After reinstall:
 
@@ -54,7 +54,7 @@ ssh dataraider@10.0.22.158
 Explicit private key (no agent / no Host block):
 
 ```bash
-ssh -i ~/.ssh/raiders-server-admin_ed25519 ansible@10.0.22.158
+ssh -i ~/.ssh/<your-key> ansible@10.0.22.158
 ```
 
 Do not pass `.pub` to `-i`; `-i` is the **private** key. Username must match a real account (`dataraider`, not `dataraiders`, unless that user exists).
