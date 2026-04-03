@@ -1,0 +1,27 @@
+version: "3"
+
+tasks:
+  ping:
+    desc: ansible all -m ping (from repo root; ansible.cfg sets inventory)
+    cmds:
+      - ansible all -m ping
+
+  deploy:
+    desc: ansible-playbook ansible/playbook.yml
+    cmds:
+      - ansible-playbook ansible/playbook.yml
+
+  deploy-v:
+    desc: ansible-playbook ansible/playbook.yml -v
+    cmds:
+      - ansible-playbook ansible/playbook.yml -v
+
+  key:
+    desc: ssh-add default deploy key for this repo
+    cmds:
+      - ssh-add ~/.ssh/raiders-server-admin_ed25519
+
+  setup:
+    desc: ansible-galaxy collection install (ansible.posix, community.general)
+    cmds:
+      - ansible-galaxy collection install ansible.posix community.general

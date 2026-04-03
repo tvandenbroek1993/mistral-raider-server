@@ -1,0 +1,15 @@
+# OPTIONEEL — alleen voor gemak bij handmatig `ssh`; Ansible gebruikt dit bestand niet automatisch.
+# Kopieer naar ~/.ssh/config of: Include /ABSOLUTE/PAD/naar/repo/ansible/ssh_config.snippet
+# Pas HostName/User/IdentityFile aan naar inventory en naar JOUW private key.
+#
+# Gebruik user `ansible` voor dezelfde account als in inventory (deploy). Voor interactief werk
+# kun je een apart blok met `User dataraider` (of andere user) toevoegen.
+#
+# IdentitiesOnly yes: handig als je veel keys in ssh-agent hebt en servers "too many authentication failures"
+# geven; anders mag je die regel weglaten.
+
+Host raiders-server 10.0.22.158
+  HostName 10.0.22.158
+  User ansible
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes

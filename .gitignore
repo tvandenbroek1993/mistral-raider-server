@@ -1,0 +1,24 @@
+# Ansible runtime artifacts
+*.retry
+ansible/group_vars/all/vault.yml
+ansible/group_vars/*/vault.yml
+.vault_pass
+
+# Local inventory overrides (personal paths, local-only hosts)
+ansible/inventory.ini.save
+ansible/inventory.local.ini
+
+# Sensitive files that should never be committed
+*.pem
+*.key
+*.pfx
+id_rsa
+id_ed25519
+
+# macOS
+.DS_Store
+
+# Editor
+.idea/
+*.swp
+*.swo
