@@ -1,0 +1,159 @@
+---
+# requirements: pip install proxmoxer requests
+# ansible-galaxy collection install community.proxmox
+
+- name: Proxmox Base Configuration
+  hosts: proxmox
+  gather_facts: false
+
+  vars_files:
+    - vault.yml
+
+  vars:
+    proxmox_host: "10.0.17.69"
+    proxmox_user: "root@pam"
+    proxmox_password: "{{ vault_proxmox_password }}"
+    proxmox_node: "pve"
+    internal_subnet: "10.0.22.0/24"
+
+  tasks:
+
+    # -------------------------
+    # Groups
+    # -------------------------
+
+    - name: Create admins group
+      community.proxmox.proxmox_group:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        groupid: admins
+        comment: "Admin users"
+        state: present
+
+    # -------------------------
+    # Users
+    # -------------------------
+
+    - name: Create team user accounts
+      community.proxmox.proxmox_user:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        userid: "{{ item.userid }}"
+        comment: "{{ item.comment }}"
+        email: "{{ item.email }}"
+        password: "{{ item.password }}"
+        groups: "{{ item.groups }}"
+        state: present
+      loop:
+        - userid: "davy@pve"
+          comment: "Davy van der Horst"
+          email: "davy.vanderhorst@springbokagency.com"
+          password: "{{ vault_davy_password }}"
+          groups: ["admins"]
+        - userid: "coen@pve"
+          comment: "Coen van Duijnhoven"
+          email: "coen.vanduijnhoven@springbokagency.com"
+          password: "{{ vault_coen_password }}"
+          groups: ["admins"]
+        - userid: "max@pve"
+          comment: "Max Vermeulen"
+          email: "max.vermeulen@springbokagency.com"
+          password: "{{ vault_max_password }}"
+          groups: ["admins"]
+        - userid: "pol@pve"
+          comment: "Pol Roskam"
+          email: "pol.roskam@springbokagency.com"
+          password: "{{ vault_pol_password }}"
+          groups: ["admins"]
+
+    # -------------------------
+    # Permissions
+    # -------------------------
+
+    - name: Assign Administrator role to admins group
+      community.proxmox.proxmox_acl:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        path: "/"
+        roles: ["Administrator"]
+        groups: ["admins"]
+        state: present
+
+    # -------------------------
+    # Firewall — Datacenter level
+    # -------------------------
+
+    - name: Enable datacenter firewall
+      community.proxmox.proxmox_firewall_rules:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        scope: datacenter
+        options:
+          enable: 1
+          policy_in: DROP
+          policy_out: ACCEPT
+
+    - name: Allow access from internal subnet only
+      community.proxmox.proxmox_firewall_rules:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        scope: datacenter
+        rules:
+          - action: ACCEPT
+            type: in
+            source: "{{ internal_subnet }}"
+            dport: 8006
+            proto: tcp
+            comment: "Allow Proxmox web UI from internal network"
+            enable: 1
+
+          - action: ACCEPT
+            type: in
+            source: "{{ internal_subnet }}"
+            dport: 22
+            proto: tcp
+            comment: "Allow SSH from internal network"
+            enable: 1
+
+          - action: ACCEPT
+            type: in
+            source: "{{ internal_subnet }}"
+            dport: 3128
+            proto: tcp
+            comment: "Allow SPICE console from internal network"
+            enable: 1
+
+    # -------------------------
+    # Firewall — Node level
+    # -------------------------
+
+    - name: Enable firewall on the node
+      community.proxmox.proxmox_firewall_rules:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        scope: node
+        node: "{{ proxmox_node }}"
+        options:
+          enable: 1
+
+    # -------------------------
+    # Storage
+    # -------------------------
+
+    - name: Add local-lvm storage for VM disks
+      community.proxmox.proxmox_storage:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        storage: local-lvm
+        type: lvmthin
+        content:
+          - rootdir
+          - images
+        state: present
