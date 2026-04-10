@@ -5,9 +5,10 @@
 - name: Proxmox Base Configuration
   hosts: proxmox
   gather_facts: false
+  connection: local
 
   vars_files:
-    - vault.yml
+    - ../vault.yml
 
   vars:
     proxmox_host: "10.0.17.69"
@@ -17,6 +18,21 @@
     internal_subnet: "10.0.22.0/24"
 
   tasks:
+
+    # -------------------------
+    # Authentication ticket (for API calls that need uri module)
+    # -------------------------
+
+    - name: Obtain Proxmox API ticket
+      ansible.builtin.uri:
+        url: "https://{{ proxmox_host }}:8006/api2/json/access/ticket"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          username: "{{ proxmox_user }}"
+          password: "{{ proxmox_password }}"
+        validate_certs: false
+      register: proxmox_ticket
 
     # -------------------------
     # Groups
@@ -73,87 +89,81 @@
     # -------------------------
 
     - name: Assign Administrator role to admins group
-      community.proxmox.proxmox_acl:
+      community.proxmox.proxmox_access_acl:
         api_host: "{{ proxmox_host }}"
         api_user: "{{ proxmox_user }}"
         api_password: "{{ proxmox_password }}"
         path: "/"
-        roles: ["Administrator"]
-        groups: ["admins"]
+        roleid: "Administrator"
+        type: group
+        ugid: "admins"
         state: present
 
     # -------------------------
     # Firewall — Datacenter level
     # -------------------------
 
-    - name: Enable datacenter firewall
-      community.proxmox.proxmox_firewall_rules:
-        api_host: "{{ proxmox_host }}"
-        api_user: "{{ proxmox_user }}"
-        api_password: "{{ proxmox_password }}"
-        scope: datacenter
-        options:
+    - name: Enable datacenter firewall with DROP inbound policy
+      ansible.builtin.uri:
+        url: "https://{{ proxmox_host }}:8006/api2/json/cluster/firewall/options"
+        method: PUT
+        headers:
+          Authorization: "PVEAuthCookie={{ proxmox_ticket.json.data.ticket }}"
+          CSRFPreventionToken: "{{ proxmox_ticket.json.data.CSRFPreventionToken }}"
+        body_format: form-urlencoded
+        body:
           enable: 1
           policy_in: DROP
           policy_out: ACCEPT
+        validate_certs: false
 
     - name: Allow access from internal subnet only
-      community.proxmox.proxmox_firewall_rules:
+      community.proxmox.proxmox_firewall:
         api_host: "{{ proxmox_host }}"
         api_user: "{{ proxmox_user }}"
         api_password: "{{ proxmox_password }}"
-        scope: datacenter
+        level: cluster
+        state: present
         rules:
           - action: ACCEPT
             type: in
             source: "{{ internal_subnet }}"
-            dport: 8006
+            dport: "8006"
             proto: tcp
             comment: "Allow Proxmox web UI from internal network"
-            enable: 1
+            enable: true
+            pos: 0
 
           - action: ACCEPT
             type: in
             source: "{{ internal_subnet }}"
-            dport: 22
+            dport: "22"
             proto: tcp
             comment: "Allow SSH from internal network"
-            enable: 1
+            enable: true
+            pos: 1
 
           - action: ACCEPT
             type: in
             source: "{{ internal_subnet }}"
-            dport: 3128
+            dport: "3128"
             proto: tcp
             comment: "Allow SPICE console from internal network"
-            enable: 1
+            enable: true
+            pos: 2
 
     # -------------------------
     # Firewall — Node level
     # -------------------------
 
     - name: Enable firewall on the node
-      community.proxmox.proxmox_firewall_rules:
-        api_host: "{{ proxmox_host }}"
-        api_user: "{{ proxmox_user }}"
-        api_password: "{{ proxmox_password }}"
-        scope: node
-        node: "{{ proxmox_node }}"
-        options:
+      ansible.builtin.uri:
+        url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/firewall/options"
+        method: PUT
+        headers:
+          Authorization: "PVEAuthCookie={{ proxmox_ticket.json.data.ticket }}"
+          CSRFPreventionToken: "{{ proxmox_ticket.json.data.CSRFPreventionToken }}"
+        body_format: form-urlencoded
+        body:
           enable: 1
-
-    # -------------------------
-    # Storage
-    # -------------------------
-
-    - name: Add local-lvm storage for VM disks
-      community.proxmox.proxmox_storage:
-        api_host: "{{ proxmox_host }}"
-        api_user: "{{ proxmox_user }}"
-        api_password: "{{ proxmox_password }}"
-        storage: local-lvm
-        type: lvmthin
-        content:
-          - rootdir
-          - images
-        state: present
+        validate_certs: false

@@ -6,22 +6,22 @@ tasks:
     cmds:
       - ansible all -m ping
 
-  deploy:
-    desc: ansible-playbook ansible/playbook.yml
+  ssh-copy-key:
+    desc: "Copy SSH public key to a host (usage: task ssh-copy-key HOST=root@10.0.17.69)"
     cmds:
-      - ansible-playbook ansible/playbook.yml
+      - "ssh-copy-id -f -i {{.SSH_KEY_PATH}} {{.HOST}}"
 
-  deploy-v:
-    desc: ansible-playbook ansible/playbook.yml -v
+  proxmox:
+    desc: Run Proxmox setup playbook
     cmds:
-      - ansible-playbook ansible/playbook.yml -v
-
-  key:
-    desc: ssh-add deploy key (set SSH_KEY_PATH or defaults to ~/.ssh/id_ed25519)
-    cmds:
-      - ssh-add ${SSH_KEY_PATH:-~/.ssh/id_ed25519}
+      - ansible-playbook ansible/proxmox_setup.yml --ask-vault-pass
 
   setup:
-    desc: ansible-galaxy collection install (ansible.posix, community.general)
+    desc: Install pinned Python and Ansible dependencies
     cmds:
-      - ansible-galaxy collection install ansible.posix community.general
+      - pip install -r requirements.txt
+      - ansible-galaxy collection install -r ansible/requirements.yml
+
+  edit-vault:
+    desc: See contents and edit key vault
+    cmd: ansible-vault edit vault.yml
