@@ -33,6 +33,13 @@ tasks:
       - echo "Proxmox UI available at https://localhost:8006"
       - ssh -N -L 8006:localhost:8006 root@10.0.17.69
 
+  k8s-setup:
+    desc: Merge Kubernetes kubeconfig into ~/.kube/config
+    cmds:
+      - mkdir -p ~/.kube
+      - "KUBECONFIG=~/.kube/config:k8s/kubeconfig.yml kubectl config view --flatten > ~/.kube/config.tmp && mv ~/.kube/config.tmp ~/.kube/config"
+      - 'echo "Done. Activeer met:  kubectl config use-context raider"'
+
   edit-vault:
     desc: See contents and edit key vault
     cmd: ansible-vault edit vault.yml

@@ -18,6 +18,19 @@ task deploy                                           # playbook draaien (deploy
 > Public key nog niet op de server? Zie **Server bootstrap**.  
 > Alle taken: `task --list` — definities in [Taskfile.yml](Taskfile.yml).
 
+## Kubernetes
+
+Verbinding maken met het raider-cluster (`10.0.22.110`):
+
+```bash
+brew install kubectl                       # eenmalig
+task k8s-setup                             # kubeconfig mergen in ~/.kube/config
+kubectl config use-context raider          # context activeren
+kubectl get nodes                          # verbinding testen
+```
+
+> De kubeconfig staat in [`k8s/kubeconfig.yml`](k8s/kubeconfig.yml). `task k8s-setup` merged deze met je bestaande `~/.kube/config` zonder andere clusters te overschrijven.
+
 ## VS Code / Cursor
 
 Deze repo bevat [`.vscode/extensions.json`](.vscode/extensions.json) met aanbeveling **Red Hat Ansible** (`redhat.ansible`). Open de map als workspace; bij de melding *Install Recommended Extensions* kun je die installeren.
