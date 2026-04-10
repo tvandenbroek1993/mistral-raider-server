@@ -1,0 +1,169 @@
+---
+# requirements: pip install proxmoxer requests
+# ansible-galaxy collection install community.proxmox
+
+- name: Proxmox Base Configuration
+  hosts: proxmox
+  gather_facts: false
+  connection: local
+
+  vars_files:
+    - ../vault.yml
+
+  vars:
+    proxmox_host: "10.0.17.69"
+    proxmox_user: "root@pam"
+    proxmox_password: "{{ vault_proxmox_password }}"
+    proxmox_node: "pve"
+    internal_subnet: "10.0.22.0/24"
+
+  tasks:
+
+    # -------------------------
+    # Authentication ticket (for API calls that need uri module)
+    # -------------------------
+
+    - name: Obtain Proxmox API ticket
+      ansible.builtin.uri:
+        url: "https://{{ proxmox_host }}:8006/api2/json/access/ticket"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          username: "{{ proxmox_user }}"
+          password: "{{ proxmox_password }}"
+        validate_certs: false
+      register: proxmox_ticket
+
+    # -------------------------
+    # Groups
+    # -------------------------
+
+    - name: Create admins group
+      community.proxmox.proxmox_group:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        groupid: admins
+        comment: "Admin users"
+        state: present
+
+    # -------------------------
+    # Users
+    # -------------------------
+
+    - name: Create team user accounts
+      community.proxmox.proxmox_user:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        userid: "{{ item.userid }}"
+        comment: "{{ item.comment }}"
+        email: "{{ item.email }}"
+        password: "{{ item.password }}"
+        groups: "{{ item.groups }}"
+        state: present
+      loop:
+        - userid: "davy@pve"
+          comment: "Davy van der Horst"
+          email: "davy.vanderhorst@springbokagency.com"
+          password: "{{ vault_davy_password }}"
+          groups: ["admins"]
+        - userid: "coen@pve"
+          comment: "Coen van Duijnhoven"
+          email: "coen.vanduijnhoven@springbokagency.com"
+          password: "{{ vault_coen_password }}"
+          groups: ["admins"]
+        - userid: "max@pve"
+          comment: "Max Vermeulen"
+          email: "max.vermeulen@springbokagency.com"
+          password: "{{ vault_max_password }}"
+          groups: ["admins"]
+        - userid: "pol@pve"
+          comment: "Pol Roskam"
+          email: "pol.roskam@springbokagency.com"
+          password: "{{ vault_pol_password }}"
+          groups: ["admins"]
+
+    # -------------------------
+    # Permissions
+    # -------------------------
+
+    - name: Assign Administrator role to admins group
+      community.proxmox.proxmox_access_acl:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        path: "/"
+        roleid: "Administrator"
+        type: group
+        ugid: "admins"
+        state: present
+
+    # -------------------------
+    # Firewall — Datacenter level
+    # -------------------------
+
+    - name: Enable datacenter firewall with DROP inbound policy
+      ansible.builtin.uri:
+        url: "https://{{ proxmox_host }}:8006/api2/json/cluster/firewall/options"
+        method: PUT
+        headers:
+          Authorization: "PVEAuthCookie={{ proxmox_ticket.json.data.ticket }}"
+          CSRFPreventionToken: "{{ proxmox_ticket.json.data.CSRFPreventionToken }}"
+        body_format: form-urlencoded
+        body:
+          enable: 1
+          policy_in: DROP
+          policy_out: ACCEPT
+        validate_certs: false
+
+    - name: Allow access from internal subnet only
+      community.proxmox.proxmox_firewall:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        level: cluster
+        state: present
+        rules:
+          - action: ACCEPT
+            type: in
+            source: "{{ internal_subnet }}"
+            dport: "8006"
+            proto: tcp
+            comment: "Allow Proxmox web UI from internal network"
+            enable: true
+            pos: 0
+
+          - action: ACCEPT
+            type: in
+            source: "{{ internal_subnet }}"
+            dport: "22"
+            proto: tcp
+            comment: "Allow SSH from internal network"
+            enable: true
+            pos: 1
+
+          - action: ACCEPT
+            type: in
+            source: "{{ internal_subnet }}"
+            dport: "3128"
+            proto: tcp
+            comment: "Allow SPICE console from internal network"
+            enable: true
+            pos: 2
+
+    # -------------------------
+    # Firewall — Node level
+    # -------------------------
+
+    - name: Enable firewall on the node
+      ansible.builtin.uri:
+        url: "https://{{ proxmox_host }}:8006/api2/json/nodes/{{ proxmox_node }}/firewall/options"
+        method: PUT
+        headers:
+          Authorization: "PVEAuthCookie={{ proxmox_ticket.json.data.ticket }}"
+          CSRFPreventionToken: "{{ proxmox_ticket.json.data.CSRFPreventionToken }}"
+        body_format: form-urlencoded
+        body:
+          enable: 1
+        validate_certs: false

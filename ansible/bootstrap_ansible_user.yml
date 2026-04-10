@@ -1,0 +1,67 @@
+---
+# One-time: creates Linux user `ansible`, SSH authorized_keys, and limited NOPASSWD sudoers.
+# Connects as `dataraider` (overrides inventory ansible_user for this play only).
+#
+# From repo root:
+#   ansible-galaxy collection install ansible.posix
+#   ssh-add ~/.ssh/<your-key>
+#   ansible-playbook ansible/bootstrap_ansible_user.yml \
+#     -e "bootstrap_pubkey_file=$HOME/.ssh/your_key.pub" \
+#     --ask-become-pass
+#
+# Or inline key: -e 'bootstrap_pubkey="ssh-ed25519 AAAA... comment"'
+- name: Bootstrap ansible deploy user on host
+  hosts: servers
+  gather_facts: false
+  vars:
+    ansible_user: dataraider
+  become: true
+
+  pre_tasks:
+    - name: Resolve bootstrap public key
+      ansible.builtin.set_fact:
+        raiders_bootstrap_pk: "{{ lookup('file', bootstrap_pubkey_file) | trim }}"
+      when: bootstrap_pubkey_file is defined and bootstrap_pubkey_file | length > 0
+
+    - name: Resolve bootstrap public key (inline)
+      ansible.builtin.set_fact:
+        raiders_bootstrap_pk: "{{ bootstrap_pubkey }}"
+      when: raiders_bootstrap_pk is not defined and (bootstrap_pubkey | default('') | length > 0)
+
+    - name: Require a public key for ansible user
+      ansible.builtin.fail:
+        msg: >-
+          Provide -e bootstrap_pubkey_file=/path/to/id.pub or -e 'bootstrap_pubkey="ssh-ed25519 ..."'
+      when: raiders_bootstrap_pk is not defined or raiders_bootstrap_pk | length == 0
+
+  tasks:
+    - name: Ensure ansible user exists
+      ansible.builtin.user:
+        name: ansible
+        state: present
+        create_home: true
+        shell: /bin/bash
+
+    - name: Ensure ansible .ssh directory
+      ansible.builtin.file:
+        path: /home/ansible/.ssh
+        state: directory
+        owner: ansible
+        group: ansible
+        mode: "0700"
+
+    - name: Authorize SSH key for ansible (adds key; does not remove others)
+      ansible.posix.authorized_key:
+        user: ansible
+        state: present
+        key: "{{ raiders_bootstrap_pk }}"
+
+    - name: Install limited NOPASSWD sudoers for ansible
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/ansible
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+        content: |
+          ansible ALL=(ALL) NOPASSWD: /usr/bin/apt, /usr/bin/apt-get, /usr/bin/dpkg, /usr/bin/systemctl, /usr/sbin/service

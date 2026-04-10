@@ -1,0 +1,45 @@
+version: "3"
+
+tasks:
+  ping:
+    desc: ansible all -m ping (from repo root; ansible.cfg sets inventory)
+    cmds:
+      - ansible all -m ping
+
+  ssh-copy-key:
+    desc: "Copy SSH public key to a host (usage: task ssh-copy-key HOST=root@10.0.17.69)"
+    cmds:
+      - "ssh-copy-id -f -i {{.SSH_KEY_PATH}} {{.HOST}}"
+
+  proxmox:
+    desc: Run Proxmox setup playbook
+    cmds:
+      - ansible-playbook ansible/proxmox_setup.yml --ask-vault-pass
+
+  setup:
+    desc: Install pinned Python and Ansible dependencies
+    cmds:
+      - pip install -r requirements.txt
+      - ansible-galaxy collection install -r ansible/requirements.yml
+
+  vm:
+    desc: "Deploy VMs: creates Ubuntu cloud-init template + clones VMs. Use 'task vm -- --tags template' for template only, 'task vm -- --tags vms' for VMs only"
+    cmds:
+      - "ansible-playbook ansible/proxmox_vm.yml --ask-vault-pass {{.CLI_ARGS}}"
+
+  proxmox-ui:
+    desc: SSH tunnel to Proxmox web UI (https://localhost:8006)
+    cmds:
+      - echo "Proxmox UI available at https://localhost:8006"
+      - ssh -N -L 8006:localhost:8006 root@10.0.17.69
+
+  k8s-setup:
+    desc: Merge Kubernetes kubeconfig into ~/.kube/config
+    cmds:
+      - mkdir -p ~/.kube
+      - "KUBECONFIG=~/.kube/config:k8s/kubeconfig.yml kubectl config view --flatten > ~/.kube/config.tmp && mv ~/.kube/config.tmp ~/.kube/config"
+      - 'echo "Done. Activeer met:  kubectl config use-context raider"'
+
+  edit-vault:
+    desc: See contents and edit key vault
+    cmd: ansible-vault edit vault.yml

@@ -1,0 +1,210 @@
+---
+# Creates a cloud-init VM template, then clones VMs from it.
+#
+# Cloud image download (run once on the Proxmox host):
+#   wget -P /var/lib/vz/template/iso/ https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+#
+# Usage:
+#   task vm              — full run (template + VMs)
+#   task vm -- --tags template   — only create the template
+#   task vm -- --tags vms        — only clone VMs (template must exist)
+
+- name: Proxmox VM Deployment
+  hosts: proxmox
+  gather_facts: false
+  connection: local
+
+  vars_files:
+    - ../vault.yml
+
+  vars:
+    proxmox_host: "10.0.17.69"
+    proxmox_user: "root@pam"
+    proxmox_password: "{{ vault_proxmox_password }}"
+    proxmox_node: "pve"
+
+    # Cloud image
+    cloud_image_url: "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
+    cloud_image_storage: "local"
+    cloud_image_filename: "noble-server-cloudimg-amd64.img"
+
+    # Template settings
+    template_name: "ubuntu-2404-template"
+    template_vmid: 9000
+    template_memory: 2048
+    template_cores: 2
+    template_storage: "local-lvm"
+
+    # Default cloud-init settings for cloned VMs
+    ci_user: "ansible"
+    ci_ssh_key: "{{ lookup('file', '~/.ssh/id_ed25519.pub') }}"
+
+    # VM list to create (override as needed)
+    vms:
+      - name: "test-vm-01"
+        vmid: 100
+        cores: 2
+        memory: 2048
+        disk: "20G"
+        ip: "10.0.22.100/21"
+        gw: "10.0.16.1"
+
+      - name: "k8s-01"
+        vmid: 110
+        cores: 8
+        memory: 32768
+        disk: "200G"
+        ip: "10.0.22.110/21"
+        gw: "10.0.16.1"
+        cicustom: "vendor=local:snippets/k8s-userdata.yml"
+
+  tasks:
+
+    # =========================================================
+    # Download cloud image to Proxmox host
+    # =========================================================
+
+    - name: Download cloud image to Proxmox host
+      delegate_to: "{{ proxmox_host }}"
+      connection: ssh
+      ansible.builtin.get_url:
+        url: "{{ cloud_image_url }}"
+        dest: "/var/lib/vz/template/iso/{{ cloud_image_filename }}"
+        mode: "0644"
+      tags: [template]
+
+    # =========================================================
+    # Create template VM
+    # =========================================================
+
+    - name: Create template VM
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        node: "{{ proxmox_node }}"
+        name: "{{ template_name }}"
+        vmid: "{{ template_vmid }}"
+        memory: "{{ template_memory }}"
+        cores: "{{ template_cores }}"
+        cpu: "host"
+        agent: "enabled=1"
+        net:
+          net0: "virtio,bridge=vmbr0"
+        scsi:
+          scsi0: "{{ template_storage }}:0,import-from=/var/lib/vz/template/iso/{{ cloud_image_filename }},format=raw"
+        scsihw: "virtio-scsi-pci"
+        boot: "order=scsi0"
+        ide:
+          ide2: "{{ template_storage }}:cloudinit"
+        serial:
+          serial0: "socket"
+        vga: "serial0"
+        ciuser: "{{ ci_user }}"
+        sshkeys: "{{ ci_ssh_key }}"
+        state: present
+      tags: [template]
+
+    - name: Convert VM to template
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        node: "{{ proxmox_node }}"
+        name: "{{ template_name }}"
+        vmid: "{{ template_vmid }}"
+        state: template
+      tags: [template]
+
+    # =========================================================
+    # Upload cloud-init snippets to Proxmox host
+    # =========================================================
+
+    - name: Ensure snippets directory exists
+      delegate_to: "{{ proxmox_host }}"
+      connection: ssh
+      ansible.builtin.file:
+        path: /var/lib/vz/snippets
+        state: directory
+        mode: "0755"
+      tags: [vms]
+
+    - name: Upload cloud-init snippets
+      delegate_to: "{{ proxmox_host }}"
+      connection: ssh
+      ansible.builtin.copy:
+        src: "cloud-init/k8s-userdata.yml"
+        dest: "/var/lib/vz/snippets/k8s-userdata.yml"
+        mode: "0644"
+      tags: [vms]
+
+    # =========================================================
+    # Clone VMs from template, configure them and start them
+    # =========================================================
+
+    - name: Clone VMs from template
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        node: "{{ proxmox_node }}"
+        clone: "{{ template_name }}"
+        vmid: "{{ template_vmid }}"
+        name: "{{ item.name }}"
+        newid: "{{ item.vmid }}"
+        full: true
+        storage: "{{ template_storage }}"
+        timeout: 300
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+      tags: [vms]
+
+    - name: Configure VMs
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        node: "{{ proxmox_node }}"
+        vmid: "{{ item.vmid }}"
+        name: "{{ item.name }}"
+        cores: "{{ item.cores }}"
+        memory: "{{ item.memory }}"
+        ciuser: "{{ ci_user }}"
+        sshkeys: "{{ ci_ssh_key }}"
+        cicustom: "{{ item.cicustom | default(omit) }}"
+        ipconfig:
+          ipconfig0: "ip={{ item.ip }},gw={{ item.gw }}"
+        update: true
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+      tags: [vms]
+
+    - name: Resize VM disks
+      community.proxmox.proxmox_disk:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        vmid: "{{ item.vmid }}"
+        disk: scsi0
+        size: "{{ item.disk }}"
+        state: resized
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+      tags: [vms]
+
+    - name: Start VMs
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        node: "{{ proxmox_node }}"
+        vmid: "{{ item.vmid }}"
+        name: "{{ item.name }}"
+        state: started
+      loop: "{{ vms }}"
+      loop_control:
+        label: "{{ item.name }}"
+      tags: [vms]
