@@ -22,6 +22,17 @@ tasks:
       - pip install -r requirements.txt
       - ansible-galaxy collection install -r ansible/requirements.yml
 
+  vm:
+    desc: "Deploy VMs: creates Ubuntu cloud-init template + clones VMs. Use 'task vm -- --tags template' for template only, 'task vm -- --tags vms' for VMs only"
+    cmds:
+      - "ansible-playbook ansible/proxmox_vm.yml --ask-vault-pass {{.CLI_ARGS}}"
+
+  proxmox-ui:
+    desc: SSH tunnel to Proxmox web UI (https://localhost:8006)
+    cmds:
+      - echo "Proxmox UI available at https://localhost:8006"
+      - ssh -N -L 8006:localhost:8006 root@10.0.17.69
+
   edit-vault:
     desc: See contents and edit key vault
     cmd: ansible-vault edit vault.yml
