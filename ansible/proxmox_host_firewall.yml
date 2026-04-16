@@ -12,15 +12,58 @@
   become: true
 
   vars:
+    ansible_python_interpreter: /usr/bin/python3
     lan_subnet: "10.0.16.0/21"
 
   tasks:
+
+    # ---------------------------------------------------------
+    # APT repos: replace enterprise (paid) with no-subscription
+    # ---------------------------------------------------------
+
+    - name: Remove Proxmox enterprise repo
+      ansible.builtin.file:
+        path: /etc/apt/sources.list.d/pve-enterprise.sources
+        state: absent
+      register: pve_repo
+
+    - name: Switch Ceph repo to no-subscription
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/ceph.sources
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: http://download.proxmox.com/debian/ceph-squid
+          Suites: trixie
+          Components: no-subscription
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      register: ceph_repo
+
+    - name: Add Proxmox no-subscription repo
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pve-no-subscription.sources
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: http://download.proxmox.com/debian/pve
+          Suites: trixie
+          Components: pve-no-subscription
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+      register: pve_nosub_repo
+
+    # ---------------------------------------------------------
+    # nftables
+    # ---------------------------------------------------------
 
     - name: Ensure nftables is installed
       ansible.builtin.apt:
         name: nftables
         state: present
-        update_cache: true
+        update_cache: "{{ pve_repo.changed or ceph_repo.changed or pve_nosub_repo.changed }}"
 
     - name: Deploy nftables ruleset
       ansible.builtin.copy:

@@ -42,18 +42,11 @@
 
     # VM list to create (override as needed)
     vms:
-      - name: "test-vm-01"
-        vmid: 100
-        cores: 2
-        memory: 2048
-        disk: "20G"
-        ip: "10.0.22.100/21"
-        gw: "10.0.16.1"
 
       - name: "k8s-01"
         vmid: 110
-        cores: 8
-        memory: 32768
+        cores: 12
+        memory: 64000
         disk: "200G"
         ip: "10.0.22.110/21"
         gw: "10.0.16.1"
@@ -68,6 +61,8 @@
     - name: Download cloud image to Proxmox host
       delegate_to: "{{ proxmox_host }}"
       connection: ssh
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
       ansible.builtin.get_url:
         url: "{{ cloud_image_url }}"
         dest: "/var/lib/vz/template/iso/{{ cloud_image_filename }}"
@@ -124,6 +119,8 @@
     - name: Ensure snippets directory exists
       delegate_to: "{{ proxmox_host }}"
       connection: ssh
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
       ansible.builtin.file:
         path: /var/lib/vz/snippets
         state: directory
@@ -133,6 +130,8 @@
     - name: Upload cloud-init snippets
       delegate_to: "{{ proxmox_host }}"
       connection: ssh
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
       ansible.builtin.copy:
         src: "cloud-init/k8s-userdata.yml"
         dest: "/var/lib/vz/snippets/k8s-userdata.yml"
@@ -181,6 +180,7 @@
       loop: "{{ vms }}"
       loop_control:
         label: "{{ item.name }}"
+      register: vm_config
       tags: [vms]
 
     - name: Resize VM disks
@@ -195,6 +195,24 @@
       loop: "{{ vms }}"
       loop_control:
         label: "{{ item.name }}"
+      register: vm_disks
+      tags: [vms]
+
+    - name: Stop VMs that changed (so new config takes effect)
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_host }}"
+        api_user: "{{ proxmox_user }}"
+        api_password: "{{ proxmox_password }}"
+        node: "{{ proxmox_node }}"
+        vmid: "{{ item.item.vmid }}"
+        name: "{{ item.item.name }}"
+        state: stopped
+        force: true
+        timeout: 120
+      loop: "{{ vm_config.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      when: item.changed or (vm_disks.results | selectattr('item.vmid', 'equalto', item.item.vmid) | map(attribute='changed') | first | default(false))
       tags: [vms]
 
     - name: Start VMs
