@@ -1,0 +1,94 @@
+---
+# Host-level nftables firewall for the Proxmox server.
+# Defense-in-depth: runs BELOW the Proxmox (pve-firewall) layer so traffic
+# is filtered even when pve-firewall does not cover the management interface.
+#
+# Usage:
+#   task host-firewall            (runs via Taskfile)
+#   ansible-playbook ansible/proxmox_host_firewall.yml -i ansible/inventory.ini
+
+- name: Proxmox host-level nftables firewall
+  hosts: proxmox
+  become: true
+
+  vars:
+    lan_subnet: "10.0.16.0/21"
+
+  tasks:
+
+    - name: Ensure nftables is installed
+      ansible.builtin.apt:
+        name: nftables
+        state: present
+        update_cache: true
+
+    - name: Deploy nftables ruleset
+      ansible.builtin.copy:
+        dest: /etc/nftables.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          #!/usr/sbin/nft -f
+          flush ruleset
+
+          table inet filter {
+
+            chain input {
+              type filter hook input priority 0; policy drop;
+
+              # Loopback — always allow
+              iif "lo" accept
+
+              # Allow established / related traffic
+              ct state established,related accept
+
+              # ICMP / ICMPv6 — ping, neighbour discovery
+              ip protocol icmp accept
+              ip6 nexthdr ipv6-icmp accept
+
+              # SSH — LAN only
+              ip saddr {{ lan_subnet }} tcp dport 22 accept
+
+              # Proxmox web UI — LAN only
+              ip saddr {{ lan_subnet }} tcp dport 8006 accept
+
+              # SPICE console — LAN only
+              ip saddr {{ lan_subnet }} tcp dport 3128 accept
+
+              # Proxmox corosync / cluster (future multi-node)
+              # ip saddr {{ lan_subnet }} tcp dport { 5405, 5406 } accept
+              # ip saddr {{ lan_subnet }} udp dport { 5405, 5406 } accept
+
+              # VNC console range (Proxmox uses 5900-5999)
+              ip saddr {{ lan_subnet }} tcp dport 5900-5999 accept
+
+              # Log + drop everything else (rate-limited to avoid log flood)
+              limit rate 5/minute burst 5 packets log prefix "nftables-drop: " level warn
+              drop
+            }
+
+            chain forward {
+              type filter hook forward priority 0; policy accept;
+              # Accept forwarding — Proxmox needs this for VM bridge traffic.
+              # VM-level firewalling is handled by pve-firewall.
+            }
+
+            chain output {
+              type filter hook output priority 0; policy accept;
+            }
+          }
+        validate: /usr/sbin/nft -c -f %s
+      notify: Restart nftables
+
+    - name: Enable and start nftables
+      ansible.builtin.systemd:
+        name: nftables
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart nftables
+      ansible.builtin.systemd:
+        name: nftables
+        state: restarted

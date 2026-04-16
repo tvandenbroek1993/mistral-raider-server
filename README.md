@@ -1,6 +1,6 @@
 # raiders-server-admin
 
-Ansible config voor de Raiders-server (`10.0.22.158`, Ubuntu 25.10).
+Ansible config voor de Raiders-server (`10.0.17.69`, Ubuntu 25.10).
 
 ## Quick start
 
@@ -36,6 +36,24 @@ kubectl get nodes                          # verbinding testen
 Deze repo bevat [`.vscode/extensions.json`](.vscode/extensions.json) met aanbeveling **Red Hat Ansible** (`redhat.ansible`). Open de map als workspace; bij de melding *Install Recommended Extensions* kun je die installeren.
 
 Extensies worden per gebruiker geïnstalleerd, niet letterlijk “alleen op schijf in deze map”. Wil je de Ansible-extensie **alleen in dit project** actief hebben: installeer hem, zet hem daarna **globaal uit** (Extensions-paneel → … → Disable), open deze repo opnieuw en kies **Enable (Workspace)** voor `redhat.ansible`. In andere mappen blijft hij dan uit.
+
+## Firewall (layered)
+
+De Proxmox-host heeft twee firewall-lagen:
+
+| Laag | Wat | Beheerd door |
+|------|-----|--------------|
+| **pve-firewall** | Proxmox datacenter/node firewall (API-driven) | `task proxmox` ([proxmox_setup.yml](ansible/proxmox_setup.yml)) |
+| **nftables** | Host-level kernel firewall (defense-in-depth) | `task host-firewall` ([proxmox_host_firewall.yml](ansible/proxmox_host_firewall.yml)) |
+
+Beide lagen staan alleen verkeer toe vanuit het LAN (`10.0.16.0/21`). De nftables-laag beschermt ook de management-interface (poort 8006) die pve-firewall niet altijd filtert.
+
+Toegestane poorten (LAN only): **22** (SSH), **8006** (web UI), **3128** (SPICE), **5900-5999** (VNC console).
+
+```bash
+task proxmox         # pve-firewall rules toepassen
+task host-firewall   # nftables rules deployen
+```
 
 ## Playbook
 
