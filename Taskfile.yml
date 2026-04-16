@@ -27,6 +27,11 @@ tasks:
     cmds:
       - "ansible-playbook ansible/proxmox_vm.yml --ask-vault-pass {{.CLI_ARGS}}"
 
+  host-firewall:
+    desc: Deploy host-level nftables firewall to the Proxmox server
+    cmds:
+      - ansible-playbook ansible/proxmox_host_firewall.yml
+
   proxmox-ui:
     desc: SSH tunnel to Proxmox web UI (https://localhost:8006)
     cmds:

@@ -11,11 +11,12 @@
     - ../vault.yml
 
   vars:
+    ansible_python_interpreter: "{{ lookup('env', 'VIRTUAL_ENV') }}/bin/python"
     proxmox_host: "10.0.17.69"
     proxmox_user: "root@pam"
     proxmox_password: "{{ vault_proxmox_password }}"
     proxmox_node: "pve"
-    internal_subnet: "10.0.22.0/24"
+    internal_subnet: "10.0.16.0/21"
 
   tasks:
 
