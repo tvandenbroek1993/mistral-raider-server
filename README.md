@@ -23,13 +23,39 @@ task deploy                                           # playbook draaien (deploy
 Verbinding maken met het raider-cluster (`10.0.22.110`):
 
 ```bash
-brew install kubectl                       # eenmalig
+brew install kubectl helm                  # eenmalig (helm nodig voor Ollama)
 task k8s-setup                             # kubeconfig mergen in ~/.kube/config
 kubectl config use-context raider          # context activeren
 kubectl get nodes                          # verbinding testen
 ```
 
+> Op WSL2/Linux zonder brew: `sudo apt install kubectl` en helm via
+> `curl -fsSL https://raw.githubusercontent.com/helm/get-helm-3 | bash`.
+
 > De kubeconfig staat in [`k8s/kubeconfig.yml`](k8s/kubeconfig.yml). `task k8s-setup` merged deze met je bestaande `~/.kube/config` zonder andere clusters te overschrijven.
+
+### Storage
+
+Het cluster heeft standaard geen StorageClass. Voor PVCs (Ollama, etc.) gebruiken
+we [Rancher local-path-provisioner](k8s/storage/), gevendord onder
+[`k8s/storage/`](k8s/storage/):
+
+```bash
+task k8s-storage          # eenmalig: provisioner installeren als default SC
+```
+
+### Ollama
+
+[Ollama](k8s/ollama/) draait via de [otwld Helm chart](https://github.com/otwld/ollama-helm)
+op het cluster, default met `gemma4:e4b`. Values staan in [`k8s/ollama/values.yaml`](k8s/ollama/values.yaml).
+
+```bash
+task ollama-deploy        # helm install/upgrade
+task ollama-status        # pods/svc/pvc
+task ollama-logs          # tail logs
+```
+
+API bereikbaar op `http://10.0.22.110:31434` (NodePort) zodra de pod `Ready` is.
 
 ## VS Code / Cursor
 
