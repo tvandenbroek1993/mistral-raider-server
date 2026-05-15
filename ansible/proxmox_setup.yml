@@ -84,6 +84,16 @@
           email: "pol.roskam@springbokagency.com"
           password: "{{ vault_pol_password }}"
           groups: ["admins"]
+        - userid: "nena@pve"
+          comment: "Nena Verhoef"
+          email: "nena.verhoef@springbokagency.com"
+          password: "{{ vault_nena_password }}"
+          groups: ["admins"]
+        - userid: "sam@pve"
+          comment: "Sam van de Weyer"
+          email: "sam.vamdeweyer@springbokagency.com"
+          password: "{{ vault_sam_password }}"
+          groups: ["admins"]
 
     # -------------------------
     # Permissions
