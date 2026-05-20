@@ -91,8 +91,13 @@
           groups: ["admins"]
         - userid: "sam@pve"
           comment: "Sam van de Weyer"
-          email: "sam.vamdeweyer@springbokagency.com"
+          email: "sam.vandeweyer@springbokagency.com"
           password: "{{ vault_sam_password }}"
+          groups: ["admins"]
+        - userid: "tom@pve"
+          comment: "Tom van den Broek"
+          email: "tom.vandenbroek@springbokagency.com"
+          password: "{{ vault_tom_password }}"
           groups: ["admins"]
 
     # -------------------------
