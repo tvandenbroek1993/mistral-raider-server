@@ -18,6 +18,10 @@ kubectl get nodes                          # verbinding testen
 
 > De kubeconfig staat in [`k8s/kubeconfig.yml`](k8s/kubeconfig.yml). `task k8s-setup` merged deze met je bestaande `~/.kube/config` zonder andere clusters te overschrijven.
 
+> PRO TIP: installeer `k9s` voor een easy-to-use overzicht van je k8s resources
+
+> PRO TIP: voeg `k` als alias toe aan je `.zshrc` om `kubectl` commandos te kunnen typen met `k`; bijv. `k get pods`: `echo 'alias k=kubectl' >> ~/.zshrc && source ~/.zshrc`. Waarom? Is sneller :)
+
 ## VS Code / Cursor
 
 Deze repo bevat [`.vscode/extensions.json`](.vscode/extensions.json) met aanbeveling **Red Hat Ansible** (`redhat.ansible`). Open de map als workspace; bij de melding *Install Recommended Extensions* kun je die installeren.
