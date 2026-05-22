@@ -18,45 +18,6 @@ kubectl get nodes                          # verbinding testen
 
 > De kubeconfig staat in [`k8s/kubeconfig.yml`](k8s/kubeconfig.yml). `task k8s-setup` merged deze met je bestaande `~/.kube/config` zonder andere clusters te overschrijven.
 
-## Quick start for using proxmox (one layer deeper than kubernetes, only use this if you need to create a new VM yourself)
-
-```bash
-brew install ansible go-task                          # eenmalig
-task setup                                            # ansible collections installeren
-ssh-keygen -t ed25519 -C "raiders-server-admin" \
-  -f ~/.ssh/<your-key>                                # eenmalig: key aanmaken
-ssh-add ~/.ssh/<your-key>                             # key in agent laden
-task ping                                             # verbinding testen
-task deploy                                           # playbook draaien (deploy-v voor verbose)
-```
-
-> `task key` gebruikt `$SSH_KEY_PATH` (default `~/.ssh/id_ed25519`). Override: `SSH_KEY_PATH=~/.ssh/mijn_key task key`.  
-> Public key nog niet op de server? Zie **Server bootstrap**.  
-> Alle taken: `task --list` — definities in [Taskfile.yml](Taskfile.yml).
-
-### Storage
-
-Het cluster heeft standaard geen StorageClass. Voor PVCs (Ollama, etc.) gebruiken
-we [Rancher local-path-provisioner](k8s/storage/), gevendord onder
-[`k8s/storage/`](k8s/storage/):
-
-```bash
-task k8s-storage          # eenmalig: provisioner installeren als default SC
-```
-
-### Ollama
-
-[Ollama](k8s/ollama/) draait via de [otwld Helm chart](https://github.com/otwld/ollama-helm)
-op het cluster, default met `gemma4:e4b`. Values staan in [`k8s/ollama/values.yaml`](k8s/ollama/values.yaml).
-
-```bash
-task ollama-deploy        # helm install/upgrade
-task ollama-status        # pods/svc/pvc
-task ollama-logs          # tail logs
-```
-
-API bereikbaar op `http://10.0.22.110:31434` (NodePort) zodra de pod `Ready` is.
-
 ## VS Code / Cursor
 
 Deze repo bevat [`.vscode/extensions.json`](.vscode/extensions.json) met aanbeveling **Red Hat Ansible** (`redhat.ansible`). Open de map als workspace; bij de melding *Install Recommended Extensions* kun je die installeren.
@@ -119,21 +80,6 @@ De user kan daarna inloggen op de web UI (`https://10.0.17.69:8006`) met realm *
 | UFW | SSH + poort 9100 (`192.168.1.0/24`) open, rest dicht |
 | GitHub keys | Optioneel: `-e raiders_github_user=<username>` |
 
-## Server bootstrap (eenmalig)
-
-SSH als `dataraider`, dan:
-
-```bash
-sudo useradd -m -s /bin/bash ansible
-sudo mkdir -p /home/ansible/.ssh && sudo chmod 700 /home/ansible/.ssh
-sudo nano /home/ansible/.ssh/authorized_keys   # plak je .pub-key
-sudo chown -R ansible:ansible /home/ansible/.ssh && sudo chmod 600 /home/ansible/.ssh/authorized_keys
-sudo tee /etc/sudoers.d/ansible <<< 'ansible ALL=(ALL) NOPASSWD: ALL'
-sudo chmod 0440 /etc/sudoers.d/ansible
-```
-
-> `NOPASSWD: ALL` is nodig omdat `sudo-rs` op Ubuntu 25.10 een TTY eist voor wachtwoorden — Ansible opent die niet. Beveiliging zit in de SSH-key (geen password-login voor `ansible`).
-
 ## Troubleshooting
 
 | Symptoom | Oplossing |
@@ -141,5 +87,3 @@ sudo chmod 0440 /etc/sudoers.d/ansible
 | `Unable to parse inventory.ini` | Draai Ansible vanuit de **repo-root**. |
 | `Permission denied (publickey)` | Key niet in agent? `ssh-add ~/.ssh/<your-key>` |
 | `Connection refused` | VPN aan? Juiste netwerk? |
-| `sudo-rs: can't do that` | Sudoers incompleet — zie bootstrap stap. |
-| `Timeout waiting for privilege escalation` | Zelfde; `sudo-rs` blokkeert zonder TTY. |
