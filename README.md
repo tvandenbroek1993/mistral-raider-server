@@ -82,4 +82,4 @@ task host-firewall   # nftables rules deployen
 |----------|-----------|
 | `Unable to parse inventory.ini` | Draai Ansible vanuit de **repo-root**. |
 | `Permission denied (publickey)` | Key niet in agent? `ssh-add ~/.ssh/<your-key>` |
-| `Connection refused` | VPN aan? Juiste netwerk? |
+| `Connection refused` | VPN aan? Juiste netwerk? Check ansible connectivity met `task ping` |
