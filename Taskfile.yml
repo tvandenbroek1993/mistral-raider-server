@@ -1,13 +1,21 @@
 version: "3"
 
+env:
+  HOST: root@10.0.17.69
+
 tasks:
+  default:
+    silent: true
+    cmds:
+      - task -l
+
   ping:
     desc: ansible all -m ping (from repo root; ansible.cfg sets inventory)
     cmds:
       - ansible all -m ping
 
   ssh-copy-key:
-    desc: "Copy SSH public key to a host (usage: task ssh-copy-key HOST=root@10.0.17.69)"
+    desc: "Copy SSH public key to a host (basic usage: task ssh-copy-key SSH_KEY_PATH=\"~/Downloads/newkey.pub\". If needed, override HOST argument with HOST=user@1.2.3.4)"
     cmds:
       - "ssh-copy-id -f -i {{.SSH_KEY_PATH}} {{.HOST}}"
 
@@ -33,7 +41,7 @@ tasks:
       - ansible-playbook ansible/proxmox_host_firewall.yml
 
   proxmox-ui:
-    desc: SSH tunnel to Proxmox web UI (https://localhost:8006)
+    desc: SSH tunnel to Proxmox web UI (https://localhost:8006). Not really necessary right now. The network somehow exposes `{{.HOST}}:8006` already.
     cmds:
       - echo "Proxmox UI available at https://localhost:8006"
       - ssh -N -L 8006:localhost:8006 root@10.0.17.69

@@ -18,70 +18,13 @@ kubectl get nodes                          # verbinding testen
 
 > De kubeconfig staat in [`k8s/kubeconfig.yml`](k8s/kubeconfig.yml). `task k8s-setup` merged deze met je bestaande `~/.kube/config` zonder andere clusters te overschrijven.
 
-## Quick start for using proxmox (one layer deeper than kubernetes, only use this if you need to create a new VM yourself)
-
-```bash
-brew install ansible go-task                          # eenmalig
-task setup                                            # ansible collections installeren
-ssh-keygen -t ed25519 -C "raiders-server-admin" \
-  -f ~/.ssh/<your-key>                                # eenmalig: key aanmaken
-ssh-add ~/.ssh/<your-key>                             # key in agent laden
-task ping                                             # verbinding testen
-task deploy                                           # playbook draaien (deploy-v voor verbose)
-```
-
-> `task key` gebruikt `$SSH_KEY_PATH` (default `~/.ssh/id_ed25519`). Override: `SSH_KEY_PATH=~/.ssh/mijn_key task key`.  
-> Public key nog niet op de server? Zie **Server bootstrap**.  
-> Alle taken: `task --list` — definities in [Taskfile.yml](Taskfile.yml).
-
-### Storage
-
-Het cluster heeft standaard geen StorageClass. Voor PVCs (Ollama, etc.) gebruiken
-we [Rancher local-path-provisioner](k8s/storage/), gevendord onder
-[`k8s/storage/`](k8s/storage/):
-
-```bash
-task k8s-storage          # eenmalig: provisioner installeren als default SC
-```
-
-### Ollama
-
-[Ollama](k8s/ollama/) draait via de [otwld Helm chart](https://github.com/otwld/ollama-helm)
-op het cluster, default met `gemma4:e4b`. Values staan in [`k8s/ollama/values.yaml`](k8s/ollama/values.yaml).
-
-```bash
-task ollama-deploy        # helm install/upgrade
-task ollama-status        # pods/svc/pvc
-task ollama-logs          # tail logs
-```
-
-API bereikbaar op `http://10.0.22.110:31434` (NodePort) zodra de pod `Ready` is.
-
 ## VS Code / Cursor
 
 Deze repo bevat [`.vscode/extensions.json`](.vscode/extensions.json) met aanbeveling **Red Hat Ansible** (`redhat.ansible`). Open de map als workspace; bij de melding *Install Recommended Extensions* kun je die installeren.
 
 Extensies worden per gebruiker geïnstalleerd, niet letterlijk “alleen op schijf in deze map”. Wil je de Ansible-extensie **alleen in dit project** actief hebben: installeer hem, zet hem daarna **globaal uit** (Extensions-paneel → … → Disable), open deze repo opnieuw en kies **Enable (Workspace)** voor `redhat.ansible`. In andere mappen blijft hij dan uit.
 
-## Firewall (layered)
-
-De Proxmox-host heeft twee firewall-lagen:
-
-| Laag | Wat | Beheerd door |
-|------|-----|--------------|
-| **pve-firewall** | Proxmox datacenter/node firewall (API-driven) | `task proxmox` ([proxmox_setup.yml](ansible/proxmox_setup.yml)) |
-| **nftables** | Host-level kernel firewall (defense-in-depth) | `task host-firewall` ([proxmox_host_firewall.yml](ansible/proxmox_host_firewall.yml)) |
-
-Beide lagen staan alleen verkeer toe vanuit het LAN (`10.0.16.0/21`). De nftables-laag beschermt ook de management-interface (poort 8006) die pve-firewall niet altijd filtert.
-
-Toegestane poorten (LAN only): **22** (SSH), **8006** (web UI), **3128** (SPICE), **5900-5999** (VNC console).
-
-```bash
-task proxmox         # pve-firewall rules toepassen
-task host-firewall   # nftables rules deployen
-```
-
-## Proxmox users
+## Proxmox users toevoegen (Voor VM management, software laag bovenop OS)
 
 Team-accounts in Proxmox (realm `pve`, groep `admins`) worden beheerd in [`ansible/proxmox_setup.yml`](ansible/proxmox_setup.yml). Wachtwoorden staan in de versleutelde [`vault.yml`](vault.yml) — openen met `task edit-vault`.
 
@@ -109,30 +52,29 @@ Een nieuwe user toevoegen:
 
 De user kan daarna inloggen op de web UI (`https://10.0.17.69:8006`) met realm **Proxmox VE authentication server** (`pve`). De `admins`-groep heeft de `Administrator`-role op `/`.
 
-## Playbook
+## SSH access geven naar de VM (diepste laag, CLI toegang tot OS)
+1. SSH public key vragen aan user
+2. SSH public key opslaan als bestand (bijv. in ~/Downloads/newkey.pub)
+3. `task ssh-copy-key SSH_KEY_PATH="~/Downloads/newkey.pub" HOST=root@10.0.17.69`
+4. Login met: `ssh -i ~/.ssh/id_ed25519 'root@10.0.17.69'` en het default wachtwoord.
 
-| Onderdeel | Wat het doet |
-|-----------|--------------|
-| APT | Cache vernieuwen + upgrade |
-| Tools | `curl`, `wget`, `git`, `btop` |
-| node_exporter | Prometheus metrics op poort 9100 (systemd) |
-| UFW | SSH + poort 9100 (`192.168.1.0/24`) open, rest dicht |
-| GitHub keys | Optioneel: `-e raiders_github_user=<username>` |
+## Firewall (layered)
 
-## Server bootstrap (eenmalig)
+De Proxmox-host heeft twee firewall-lagen:
 
-SSH als `dataraider`, dan:
+| Laag | Wat | Beheerd door |
+|------|-----|--------------|
+| **pve-firewall** | Proxmox datacenter/node firewall (API-driven) | `task proxmox` ([proxmox_setup.yml](ansible/proxmox_setup.yml)) |
+| **nftables** | Host-level kernel firewall (defense-in-depth) | `task host-firewall` ([proxmox_host_firewall.yml](ansible/proxmox_host_firewall.yml)) |
+
+Beide lagen staan alleen verkeer toe vanuit het LAN (`10.0.16.0/21`). De nftables-laag beschermt ook de management-interface (poort 8006) die pve-firewall niet altijd filtert.
+
+Toegestane poorten (LAN only): **22** (SSH), **8006** (web UI), **3128** (SPICE), **5900-5999** (VNC console).
 
 ```bash
-sudo useradd -m -s /bin/bash ansible
-sudo mkdir -p /home/ansible/.ssh && sudo chmod 700 /home/ansible/.ssh
-sudo nano /home/ansible/.ssh/authorized_keys   # plak je .pub-key
-sudo chown -R ansible:ansible /home/ansible/.ssh && sudo chmod 600 /home/ansible/.ssh/authorized_keys
-sudo tee /etc/sudoers.d/ansible <<< 'ansible ALL=(ALL) NOPASSWD: ALL'
-sudo chmod 0440 /etc/sudoers.d/ansible
+task proxmox         # pve-firewall rules toepassen
+task host-firewall   # nftables rules deployen
 ```
-
-> `NOPASSWD: ALL` is nodig omdat `sudo-rs` op Ubuntu 25.10 een TTY eist voor wachtwoorden — Ansible opent die niet. Beveiliging zit in de SSH-key (geen password-login voor `ansible`).
 
 ## Troubleshooting
 
@@ -140,6 +82,4 @@ sudo chmod 0440 /etc/sudoers.d/ansible
 |----------|-----------|
 | `Unable to parse inventory.ini` | Draai Ansible vanuit de **repo-root**. |
 | `Permission denied (publickey)` | Key niet in agent? `ssh-add ~/.ssh/<your-key>` |
-| `Connection refused` | VPN aan? Juiste netwerk? |
-| `sudo-rs: can't do that` | Sudoers incompleet — zie bootstrap stap. |
-| `Timeout waiting for privilege escalation` | Zelfde; `sudo-rs` blokkeert zonder TTY. |
+| `Connection refused` | VPN aan? Juiste netwerk? Check ansible connectivity met `task ping` |
