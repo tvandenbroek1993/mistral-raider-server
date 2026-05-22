@@ -4,6 +4,11 @@ env:
   HOST: root@10.0.17.69
 
 tasks:
+  default:
+    silent: true
+    cmds:
+      - task -l
+
   ping:
     desc: ansible all -m ping (from repo root; ansible.cfg sets inventory)
     cmds:
@@ -36,7 +41,7 @@ tasks:
       - ansible-playbook ansible/proxmox_host_firewall.yml
 
   proxmox-ui:
-    desc: SSH tunnel to Proxmox web UI (https://localhost:8006)
+    desc: SSH tunnel to Proxmox web UI (https://localhost:8006). Not really necessary right now. The network somehow exposes `{{.HOST}}:8006` already.
     cmds:
       - echo "Proxmox UI available at https://localhost:8006"
       - ssh -N -L 8006:localhost:8006 root@10.0.17.69
