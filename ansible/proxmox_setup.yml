@@ -75,8 +75,8 @@
           password: "{{ vault_coen_password }}"
           groups: ["admins"]
         - userid: "max@pve"
-          comment: "Max Vermeulen"
-          email: "max.vermeulen@springbokagency.com"
+          comment: "Max van der Meulen"
+          email: "max.vandermeulen@springbokagency.com"
           password: "{{ vault_max_password }}"
           groups: ["admins"]
         - userid: "pol@pve"
