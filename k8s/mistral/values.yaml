@@ -1,0 +1,36 @@
+# Shared Ollama Helm values (otwld/ollama chart).
+# Model-specific overrides: values-nemo.yaml, values-small.yaml
+# Local testing: kind-cluster.yaml + values-nemo.yaml + values.local.yaml
+
+replicaCount: 1
+
+image:
+  repository: ollama/ollama
+  pullPolicy: IfNotPresent
+  tag: "0.23.1"
+
+ollama:
+  gpu:
+    enabled: false
+
+readinessProbe:
+  initialDelaySeconds: 60
+  failureThreshold: 30
+
+livenessProbe:
+  initialDelaySeconds: 600
+  failureThreshold: 30
+
+extraEnv:
+  - name: OLLAMA_NUM_PARALLEL
+    value: "4"
+  - name: OLLAMA_ORIGINS
+    value: "*"
+
+persistentVolume:
+  enabled: true
+  storageClass: ""
+
+service:
+  type: NodePort
+  port: 11434

@@ -1,0 +1,18 @@
+# Local overrides for kind cluster on Mac (CPU-only, fast deploy-test model).
+
+ollama:
+  gpu:
+    enabled: false
+  models:
+    pull:
+      - tinyllama
+    run:
+      - tinyllama
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: 2Gi
+  limits:
+    cpu: "4"
+    memory: 8Gi

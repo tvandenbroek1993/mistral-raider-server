@@ -1,0 +1,31 @@
+# Mistral Small 24B — release: mistral-small, service: mistral-small-ollama, NodePort 31437
+# CPU-only: expect ~1-4 tok/s. Short keep-alive frees RAM when idle.
+
+ollama:
+  models:
+    pull:
+      - mistral-small
+    run:
+      - mistral-small
+
+extraEnv:
+  - name: OLLAMA_KEEP_ALIVE
+    value: "10m"
+  - name: OLLAMA_NUM_PARALLEL
+    value: "4"
+  - name: OLLAMA_ORIGINS
+    value: "*"
+
+persistentVolume:
+  size: 30Gi
+
+service:
+  nodePort: 31437
+
+resources:
+  requests:
+    cpu: "2"
+    memory: 16Gi
+  limits:
+    cpu: "8"
+    memory: 28Gi

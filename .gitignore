@@ -8,6 +8,10 @@ ansible/group_vars/*/vault.yml
 ansible/inventory.ini.save
 ansible/inventory.local.ini
 
+# Kubernetes - bevat private keys, nooit committen
+k8s/kubeconfig.yml
+*.kubeconfig
+
 # Sensitive files that should never be committed
 *.pem
 *.key

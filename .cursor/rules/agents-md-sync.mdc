@@ -1,0 +1,37 @@
+---
+description: Houd AGENTS.md-bestanden up-to-date na codewijzigingen (max 1000 tekens)
+alwaysApply: true
+---
+
+# AGENTS.md bijwerken
+
+Na **substantiële** wijzigingen in deze repo: werk de relevante `AGENTS.md` bij vóór je de taak afrondt.
+
+## Welk bestand
+
+| Gewijzigde map | AGENTS.md |
+|---|---|
+| Repo-root (Taskfile, vault, algemeen) | `AGENTS.md` |
+| `ansible/` | `ansible/AGENTS.md` |
+| `k8s/` (niet ollama) | `k8s/AGENTS.md` |
+| `k8s/ollama/` | `k8s/ollama/AGENTS.md` |
+
+Wijzigingen in meerdere mappen → update elk betrokken bestand.
+
+## Wanneer wel / niet
+
+**Wel:** nieuwe playbook, VM, task, Helm values, deployment, conventie, IP/poort, of structuurwijziging.
+
+**Niet:** typo-fix, comment, refactor zonder gedragsverandering, of puur experimentele wijzigingen.
+
+## Limiet: max 1000 tekens
+
+- Het **hele** bestand mag niet langer zijn dan 1000 tekens (inclusief newlines).
+- Verwijder verouderde info; vervang, vul niet eindeloos aan.
+- Prioriteit: wat doet deze map, belangrijkste conventies, veelgebruikte commando's, veiligheidsregels.
+- Geen lange tabellen of codeblokken tenzij essentieel — verwijs naar `Taskfile.yml` of README.
+
+## Stijl
+
+- Nederlands, korte bullets, zelfde toon als bestaande AGENTS.md.
+- Geen secrets, geen vault-inhoud.

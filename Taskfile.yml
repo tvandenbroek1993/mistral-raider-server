@@ -56,3 +56,172 @@ tasks:
   edit-vault:
     desc: See contents and edit key vault
     cmd: ansible-vault edit vault.yml
+
+  ollama-local-up:
+    desc: "Start local kind cluster + Ollama with tinyllama (CPU, NodePort on localhost:11434)"
+    cmds:
+      - |
+        if ! kind get clusters 2>/dev/null | grep -qx mistral; then
+          kind create cluster --config k8s/ollama/kind-cluster.yaml
+        else
+          echo "kind cluster 'mistral' already exists, skipping create"
+        fi
+      - kubectl config use-context kind-mistral
+      - |
+        docker pull --platform linux/arm64 ollama/ollama:0.23.1
+        if ! kind load docker-image ollama/ollama:0.23.1 --name mistral 2>/dev/null; then
+          echo "Warning: kind load failed (known on some Mac setups); cluster will pull image from registry"
+        fi
+      - helm repo add otwld https://helm.otwld.com/ || true
+      - helm repo update
+      - helm upgrade --install ollama otwld/ollama -n ollama --create-namespace -f k8s/ollama/values.yaml -f k8s/ollama/values.local.yaml
+      - |
+        MODEL="tinyllama"
+        echo "Waiting for Ollama API and model '$MODEL' (first run: model download ~1-3 min)..."
+        for i in $(seq 1 180); do
+          if curl -sf --max-time 2 http://localhost:11434/api/tags 2>/dev/null | grep -q "$MODEL"; then
+            echo "Model '$MODEL' is ready."
+            exit 0
+          fi
+          sleep 5
+        done
+        echo "Timeout waiting for model '$MODEL'. Check: kubectl -n ollama logs -l app.kubernetes.io/name=ollama --tail=50"
+        exit 1
+      - echo "Ollama ready at http://localhost:11434 (NodePort via kind extraPortMappings)"
+
+  ollama-local-down:
+    desc: "Remove local kind cluster (mistral)"
+    cmds:
+      - kind delete cluster --name mistral || true
+
+  ollama-local-smoke:
+    desc: "Quick smoke test (health + 1 request) against localhost:11434"
+    cmds:
+      - SMOKE=1 MODEL=tinyllama bash k8s/ollama/scripts/test-ollama.sh
+
+  ollama-local-bench:
+    desc: "Full API + concurrency benchmark against localhost:11434"
+    cmds:
+      - MODEL=tinyllama bash k8s/ollama/scripts/test-ollama.sh
+
+  ollama-local-test:
+    desc: "Alias for ollama-local-smoke"
+    cmds:
+      - task ollama-local-smoke
+
+  nemo-local-up:
+    desc: "Start local kind cluster + Mistral Nemo 12B (CPU, port 11435). First run: ~8 GB download, 10–20 min."
+    cmds:
+      - |
+        if ! kind get clusters 2>/dev/null | grep -qx nemo; then
+          kind create cluster --config k8s/mistral/kind-cluster.yaml
+        else
+          echo "kind cluster 'nemo' already exists, skipping create"
+        fi
+      - kubectl config use-context kind-nemo
+      - |
+        docker pull --platform linux/arm64 ollama/ollama:0.23.1
+        if ! kind load docker-image ollama/ollama:0.23.1 --name nemo 2>/dev/null; then
+          echo "Warning: kind load failed (known on some Mac setups); cluster will pull image from registry"
+        fi
+      - helm repo add otwld https://helm.otwld.com/ || true
+      - helm repo update
+      - helm upgrade --install mistral otwld/ollama -n ollama-mistral --create-namespace -f k8s/mistral/values.yaml -f k8s/mistral/values-nemo.yaml -f k8s/mistral/values.local.yaml
+      - |
+        MODEL="mistral-nemo"
+        echo "Waiting for '$MODEL' (first run: ~8 GB download, 10–20 min)..."
+        for i in $(seq 1 360); do
+          if curl -sf --max-time 2 http://localhost:11435/api/tags 2>/dev/null | grep -q "mistral-nemo"; then
+            echo "Model '$MODEL' is ready."
+            exit 0
+          fi
+          sleep 5
+        done
+        echo "Timeout waiting for '$MODEL'. Check: kubectl -n ollama-mistral logs -l app.kubernetes.io/name=ollama --tail=50"
+        exit 1
+      - echo "Nemo 12B ready at http://localhost:11435"
+      - 'echo "Chat UI: open k8s/ollama/chat.html?url=http://localhost:11435 in your browser"'
+
+  nemo-local-down:
+    desc: "Remove local Nemo kind cluster"
+    cmds:
+      - kind delete cluster --name nemo || true
+
+  nemo-local-smoke:
+    desc: "Quick smoke test for Nemo 12B on localhost:11435"
+    cmds:
+      - SMOKE=1 MODEL=mistral-nemo OLLAMA_URL=http://localhost:11435 CURL_TIMEOUT=120 bash k8s/ollama/scripts/test-ollama.sh
+
+  mistral-raider-up:
+    desc: "Deploy Mistral Nemo 12B on raider (release: mistral, ns: ollama-mistral, NodePort 31435). Gemma blijft ongemoeid."
+    cmds:
+      - helm repo add otwld https://helm.otwld.com/ || true
+      - helm repo update
+      - helm upgrade --install mistral otwld/ollama --kube-context raider --kubeconfig k8s/kubeconfig.yml -n ollama-mistral --create-namespace -f k8s/mistral/values.yaml -f k8s/mistral/values-nemo.yaml
+      - 'echo "Deployed. Check with kubectl --context raider -n ollama-mistral get pods"'
+
+  mistral-small-raider-up:
+    desc: "Deploy Mistral Small 24B on raider (release: mistral-small, ns: ollama-mistral, NodePort 31437). CPU-only: traag (~1-4 tok/s)."
+    cmds:
+      - helm repo add otwld https://helm.otwld.com/ || true
+      - helm repo update
+      - helm upgrade --install mistral-small otwld/ollama --kube-context raider --kubeconfig k8s/kubeconfig.yml -n ollama-mistral --create-namespace -f k8s/mistral/values.yaml -f k8s/mistral/values-small.yaml
+      - 'echo "Deployed. Check with kubectl --context raider -n ollama-mistral get pods"'
+
+  mistral-raider-smoke:
+    desc: "Smoke test Nemo 12B on raider (NodePort 31435). Requires NODE_IP=<k8s-node-ip>."
+    cmds:
+      - |
+        if [ -z "{{.NODE_IP}}" ]; then
+          echo "Usage: task mistral-raider-smoke NODE_IP=<k8s-node-ip>"
+          exit 1
+        fi
+      - SMOKE=1 MODEL=mistral-nemo OLLAMA_URL="http://{{.NODE_IP}}:31435" CURL_TIMEOUT=120 bash k8s/ollama/scripts/test-ollama.sh
+
+  mistral-small-raider-smoke:
+    desc: "Smoke test Mistral Small 24B on raider (NodePort 31437). Requires NODE_IP=<k8s-node-ip>."
+    cmds:
+      - |
+        if [ -z "{{.NODE_IP}}" ]; then
+          echo "Usage: task mistral-small-raider-smoke NODE_IP=<k8s-node-ip>"
+          exit 1
+        fi
+      - SMOKE=1 MODEL=mistral-small OLLAMA_URL="http://{{.NODE_IP}}:31437" CURL_TIMEOUT=600 bash k8s/ollama/scripts/test-ollama.sh
+
+  mistral-ui-up:
+    desc: "Deploy mistral chat UI with model switcher on raider (nginx, ns ollama-mistral, NodePort 31436)"
+    cmds:
+      - kubectl create configmap mistral-ui-files --from-file=chat.html=k8s/ollama/chat.html --from-file=default.conf=k8s/mistral/ui/nginx.conf -n ollama-mistral --dry-run=client -o yaml | kubectl apply --context raider -f -
+      - kubectl apply --context raider -f k8s/mistral/ui/deployment.yaml -f k8s/mistral/ui/service.yaml
+      - kubectl --context raider -n ollama-mistral rollout restart deployment/mistral-ui
+      - kubectl --context raider -n ollama-mistral rollout status deployment/mistral-ui --timeout=120s
+      - 'echo "UI ready at http://<node-ip>:31436"'
+
+  mistral-ui-down:
+    desc: "Remove mistral chat UI from raider (keeps Ollama API running)"
+    cmds:
+      - kubectl delete --context raider -f k8s/mistral/ui/deployment.yaml -f k8s/mistral/ui/service.yaml --ignore-not-found
+      - kubectl delete configmap mistral-ui-files -n ollama-mistral --context raider --ignore-not-found
+
+  cursor-tunnel:
+    desc: "Cloudflare tunnel to Raider Ollama (31435) — public HTTPS URL for Cursor BYOK"
+    cmds:
+      - bash scripts/cursor-raider-tunnel.sh up
+
+  cursor-tunnel-down:
+    desc: "Stop Cloudflare tunnel for Cursor"
+    cmds:
+      - bash scripts/cursor-raider-tunnel.sh down
+
+  cursor-tunnel-status:
+    desc: "Show Cloudflare tunnel PID and public URL"
+    cmds:
+      - bash scripts/cursor-raider-tunnel.sh status
+
+  cursor-raider-setup:
+    desc: "Start tunnel + patch Cursor config (Cursor must be quit with Cmd+Q)"
+    cmds:
+      - bash scripts/cursor-raider-tunnel.sh up
+      - |
+        export CURSOR_BASE_URL="$(cat /tmp/cursor-raider-tunnel.url)/v1"
+        python3 scripts/cursor-raider-model-setup.py

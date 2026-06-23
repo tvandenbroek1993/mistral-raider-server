@@ -1,0 +1,10 @@
+# Local overrides for kind cluster on Mac (CPU-only).
+# Model settings come from values-nemo.yaml; only reduce resource limits for a typical Mac.
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: 2Gi
+  limits:
+    cpu: "4"
+    memory: 10Gi

@@ -1,0 +1,30 @@
+# Nemo 12B — release: mistral, service: mistral-ollama, NodePort 31435
+
+ollama:
+  models:
+    pull:
+      - mistral-nemo
+    run:
+      - mistral-nemo
+
+extraEnv:
+  - name: OLLAMA_KEEP_ALIVE
+    value: "24h"
+  - name: OLLAMA_NUM_PARALLEL
+    value: "4"
+  - name: OLLAMA_ORIGINS
+    value: "*"
+
+persistentVolume:
+  size: 40Gi
+
+service:
+  nodePort: 31435
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 10Gi
+  limits:
+    cpu: "6"
+    memory: 16Gi
