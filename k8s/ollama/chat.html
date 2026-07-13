@@ -261,36 +261,20 @@
       selected = null;
     }
 
-    async function loadModels() {
-      modelSelect.disabled = true;
-      modelSelect.classList.remove('error');
-      modelSelect.innerHTML = '<option value="">modellen laden…</option>';
+    async function probeBackend(backend) {
+      const res = await fetch(`${backend.base}/api/tags`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const models = data.models || [];
+      if (models.length === 0) throw new Error('geen modellen');
+      return {
+        base: backend.base,
+        model: models[0].name,
+        label: urlOverride ? models[0].name : backend.label,
+      };
+    }
 
-      const options = [];
-
-      for (const backend of BACKENDS) {
-        try {
-          const res = await fetch(`${backend.base}/api/tags`);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          const models = data.models || [];
-          if (models.length === 0) continue;
-          const firstModel = models[0].name;
-          options.push({
-            base: backend.base,
-            model: firstModel,
-            label: urlOverride ? firstModel : backend.label,
-          });
-        } catch (err) {
-          console.warn(`Backend ${backend.id} niet bereikbaar:`, err);
-        }
-      }
-
-      if (options.length === 0) {
-        setModelError('geen modellen bereikbaar');
-        return;
-      }
-
+    function renderModelOptions(options, previousSelection) {
       modelSelect.innerHTML = '';
       for (const opt of options) {
         const el = document.createElement('option');
@@ -299,10 +283,59 @@
         modelSelect.appendChild(el);
       }
 
+      if (previousSelection) {
+        const match = [...modelSelect.options].find((el) => {
+          try {
+            const v = JSON.parse(el.value);
+            return v.base === previousSelection.base;
+          } catch {
+            return false;
+          }
+        });
+        if (match) modelSelect.value = match.value;
+      }
+
       modelSelect.disabled = false;
+      modelSelect.classList.remove('error');
       selectModelFromDropdown();
       input.disabled = false;
       sendBtn.disabled = false;
+    }
+
+    async function loadModels(attempt = 0) {
+      const previousSelection = selected;
+      modelSelect.disabled = true;
+      modelSelect.classList.remove('error');
+
+      if (attempt === 0) {
+        modelSelect.innerHTML = '<option value="">modellen laden…</option>';
+      }
+
+      const options = [];
+
+      for (const backend of BACKENDS) {
+        try {
+          options.push(await probeBackend(backend));
+        } catch (err) {
+          console.warn(`Backend ${backend.id} niet bereikbaar:`, err);
+        }
+      }
+
+      if (options.length === 0) {
+        if (!urlOverride && attempt < 120) {
+          setTimeout(() => loadModels(attempt + 1), 5000);
+          return;
+        }
+        setModelError('geen modellen bereikbaar');
+        return;
+      }
+
+      renderModelOptions(options, previousSelection);
+
+      const waitingForMore = !urlOverride && options.length < BACKENDS.length;
+      if (waitingForMore && attempt < 120) {
+        setTimeout(() => loadModels(attempt + 1), 5000);
+      }
     }
 
     function selectModelFromDropdown() {

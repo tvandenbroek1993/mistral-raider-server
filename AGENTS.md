@@ -81,7 +81,18 @@ task mistral-small-raider-up # Small 24B deploy op raider (NodePort 31437, CPU-o
 task mistral-ui-up     # chat-UI met model switcher op raider (NodePort 31436)
 task mistral-raider-smoke NODE_IP=<ip> # smoke test Nemo API op raider
 task mistral-small-raider-smoke NODE_IP=<ip> # smoke test Small 24B API op raider
+task cursor-tunnel / cursor-raider-setup  # Mac quick tunnel (Ask mode)
+task cursor-raider-tunnel-up              # stabiele CF tunnel op Raider
+task cursor-cleanup                       # alles opruimen (Ollama blijft)
 ```
+
+## Cursor + Raider (Ask mode)
+
+BYOK gaat via Cursor-cloud → alleen publieke HTTPS (niet 10.x). Composer 2.5 werkt niet met BYOK (Cmd+Shift+0 om uit te zetten).
+
+Mac: `cursor-tunnel` → `cursor-raider-setup` (Cursor quit). Server: `CF_TUNNEL_TOKEN=… cursor-raider-tunnel-up`. GCP optioneel: `cursor-raider-proxy-up`.
+
+Werkt niet? `task cursor-cleanup` (+ `RESET_CURSOR=1` voor Cursor DB reset).
 
 ## Veiligheidsregels voor agents
 

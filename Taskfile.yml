@@ -176,7 +176,7 @@ tasks:
           echo "Usage: task mistral-raider-smoke NODE_IP=<k8s-node-ip>"
           exit 1
         fi
-      - SMOKE=1 MODEL=mistral-nemo OLLAMA_URL="http://{{.NODE_IP}}:31435" CURL_TIMEOUT=120 bash k8s/ollama/scripts/test-ollama.sh
+      - SMOKE=1 MODEL=mistral-nemo:latest OLLAMA_URL="http://{{.NODE_IP}}:31435" CURL_TIMEOUT=120 bash k8s/ollama/scripts/test-ollama.sh
 
   mistral-small-raider-smoke:
     desc: "Smoke test Mistral Small 24B on raider (NodePort 31437). Requires NODE_IP=<k8s-node-ip>."
@@ -186,11 +186,12 @@ tasks:
           echo "Usage: task mistral-small-raider-smoke NODE_IP=<k8s-node-ip>"
           exit 1
         fi
-      - SMOKE=1 MODEL=mistral-small OLLAMA_URL="http://{{.NODE_IP}}:31437" CURL_TIMEOUT=600 bash k8s/ollama/scripts/test-ollama.sh
+      - SMOKE=1 MODEL=mistral-small:latest OLLAMA_URL="http://{{.NODE_IP}}:31437" CURL_TIMEOUT=600 bash k8s/ollama/scripts/test-ollama.sh
 
   mistral-ui-up:
     desc: "Deploy mistral chat UI with model switcher on raider (nginx, ns ollama-mistral, NodePort 31436)"
     cmds:
+      - kubectl create namespace ollama-mistral --context raider --dry-run=client -o yaml | kubectl apply --context raider -f -
       - kubectl create configmap mistral-ui-files --from-file=chat.html=k8s/ollama/chat.html --from-file=default.conf=k8s/mistral/ui/nginx.conf -n ollama-mistral --dry-run=client -o yaml | kubectl apply --context raider -f -
       - kubectl apply --context raider -f k8s/mistral/ui/deployment.yaml -f k8s/mistral/ui/service.yaml
       - kubectl --context raider -n ollama-mistral rollout restart deployment/mistral-ui
@@ -204,24 +205,64 @@ tasks:
       - kubectl delete configmap mistral-ui-files -n ollama-mistral --context raider --ignore-not-found
 
   cursor-tunnel:
-    desc: "Cloudflare tunnel to Raider Ollama (31435) — public HTTPS URL for Cursor BYOK"
+    desc: "Mac: port-forward/NodePort + Cloudflare quick tunnel (aparte terminal, blijft open)"
     cmds:
       - bash scripts/cursor-raider-tunnel.sh up
 
   cursor-tunnel-down:
-    desc: "Stop Cloudflare tunnel for Cursor"
+    desc: "Stop Mac tunnel (port-forward + cloudflared)"
     cmds:
       - bash scripts/cursor-raider-tunnel.sh down
 
   cursor-tunnel-status:
-    desc: "Show Cloudflare tunnel PID and public URL"
+    desc: "Mac tunnel status + stale URL check"
     cmds:
       - bash scripts/cursor-raider-tunnel.sh status
 
   cursor-raider-setup:
-    desc: "Start tunnel + patch Cursor config (Cursor must be quit with Cmd+Q)"
+    desc: "Patch Cursor DB (tunnel URL, stable URL, of .cursor-raider-proxy-url; Cursor quit)"
     cmds:
-      - bash scripts/cursor-raider-tunnel.sh up
       - |
-        export CURSOR_BASE_URL="$(cat /tmp/cursor-raider-tunnel.url)/v1"
+        if [ -f .cursor-raider-proxy-url ]; then
+          export CURSOR_BASE_URL="$(cat .cursor-raider-proxy-url)/v1"
+        elif [ -f .cursor-raider-base-url ]; then
+          export CURSOR_BASE_URL="$(cat .cursor-raider-base-url)/v1"
+        elif [ -f /tmp/cursor-raider-tunnel.url ]; then
+          export CURSOR_BASE_URL="$(cat /tmp/cursor-raider-tunnel.url)/v1"
+        fi
         python3 scripts/cursor-raider-model-setup.py
+
+  cursor-raider-reset:
+    desc: "Verwijder Raider BYOK uit Cursor DB (Cursor quit met Cmd+Q)"
+    cmds:
+      - python3 scripts/cursor-raider-model-setup.py --reset
+
+  cursor-raider-tunnel-up:
+    desc: "Raider: deploy named Cloudflare tunnel pod (CF_TUNNEL_TOKEN verplicht)"
+    cmds:
+      - bash scripts/cursor-raider-tunnel-k8s.sh up
+
+  cursor-raider-tunnel-down:
+    desc: "Raider: verwijder Cloudflare tunnel pod + secret (Ollama blijft)"
+    cmds:
+      - bash scripts/cursor-raider-tunnel-k8s.sh down
+
+  cursor-raider-tunnel-status:
+    desc: "Raider: status Cloudflare tunnel deployment"
+    cmds:
+      - bash scripts/cursor-raider-tunnel-k8s.sh status
+
+  cursor-raider-proxy-up:
+    desc: "GCP Cloud Run proxy (OLLAMA_UPSTREAM + optioneel PROXY_API_KEY)"
+    cmds:
+      - bash gcp/ollama-proxy/deploy.sh up
+
+  cursor-raider-proxy-down:
+    desc: "Verwijder GCP Cloud Run proxy"
+    cmds:
+      - bash gcp/ollama-proxy/deploy.sh down
+
+  cursor-cleanup:
+    desc: "Alles opruimen: Mac tunnel, k8s tunnel, GCP proxy, tmp files (Ollama blijft)"
+    cmds:
+      - bash scripts/cursor-cleanup.sh
