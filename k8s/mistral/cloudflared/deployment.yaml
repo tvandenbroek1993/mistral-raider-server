@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cursor-ollama-tunnel
+  namespace: ollama-mistral
+  labels:
+    app: cursor-ollama-tunnel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cursor-ollama-tunnel
+  template:
+    metadata:
+      labels:
+        app: cursor-ollama-tunnel
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:2024.12.2
+          args:
+            - tunnel
+            - --no-autoupdate
+            - run
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cursor-ollama-tunnel-token
+                  key: token
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

@@ -1,149 +1,246 @@
 #!/usr/bin/env bash
-# Expose Raider Ollama via Cloudflare quick tunnel so Cursor's cloud backend can reach it.
-# Cursor blocks private IPs (10.x.x.x); this gives a temporary public HTTPS URL.
+# Mac-side Cloudflare quick tunnel for Cursor BYOK.
+# Cursor routes via their cloud — only public HTTPS URLs work (not 10.x.x.x or localhost).
+#
+# Foreground: task cursor-tunnel  (Ctrl+C or task cursor-tunnel-down stops it)
 set -euo pipefail
 
-OLLAMA_URL="${OLLAMA_URL:-http://10.0.22.110:31435}"
-PID_FILE="${PID_FILE:-/tmp/cursor-raider-tunnel.pid}"
-LOG_FILE="${LOG_FILE:-/tmp/cursor-raider-tunnel.log}"
+KUBE_CONTEXT="${KUBE_CONTEXT:-raider}"
+KUBE_NS="${KUBE_NS:-ollama-mistral}"
+KUBE_SVC="${KUBE_SVC:-mistral-ollama}"
+KUBE_SVC_PORT="${KUBE_SVC_PORT:-11434}"
+LOCAL_PORT="${LOCAL_PORT:-11435}"
+OLLAMA_NODEPORT_URL="${OLLAMA_NODEPORT_URL:-http://10.0.22.110:31435}"
+CF_LOG="${CF_LOG:-/tmp/cursor-raider-cf.log}"
 URL_FILE="${URL_FILE:-/tmp/cursor-raider-tunnel.url}"
+PF_PID_FILE="${PF_PID_FILE:-/tmp/cursor-raider-pf.pid}"
+CF_PID_FILE="${CF_PID_FILE:-/tmp/cursor-raider-cf.pid}"
+
+PF_PID=""
+WATCHER_PID=""
+UPSTREAM_URL=""
+UPSTREAM_MODE=""
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") {up|down|status|url}
+Usage: $(basename "$0") {up|down|status|url|cleanup}
 
-  up      Start Cloudflare tunnel to \$OLLAMA_URL (default: $OLLAMA_URL)
-  down    Stop running tunnel
-  status  Show tunnel PID and public URL
-  url     Print public base URL for Cursor (/v1 appended in setup script)
+  up      Start tunnel (foreground — keep terminal open, or Ctrl+C to stop)
+  down    Stop port-forward + cloudflared started by this script
+  status  Show tunnel state; warn if saved URL is stale
+  url     Print public HTTPS URL (no /v1 suffix)
+  cleanup Same as down + remove /tmp state files
 
-Cursor Settings after 'up':
-  Override OpenAI Base URL: <printed-url>/v1
-  API Key: ollama
-  Model: mistral:latest
+Workflow:
+  Terminal 1: task cursor-tunnel
+  Terminal 2: task cursor-raider-setup   (Cursor quit with Cmd+Q first)
 
-Keep this terminal open (or run via 'task cursor-tunnel'). Tunnel URL changes each restart.
+Teardown if it does not work:
+  task cursor-tunnel-down    # or: bash scripts/cursor-raider-tunnel.sh cleanup
 EOF
 }
 
 require_cloudflared() {
-  if ! command -v cloudflared >/dev/null 2>&1; then
+  command -v cloudflared >/dev/null 2>&1 || {
     echo "cloudflared not found. Install: brew install cloudflared" >&2
     exit 1
-  fi
+  }
 }
 
-check_ollama() {
-  if ! curl -sf --max-time 5 "${OLLAMA_URL}/" >/dev/null; then
-    echo "Ollama not reachable at ${OLLAMA_URL}" >&2
-    echo "Check VPN/network or set OLLAMA_URL (e.g. http://localhost:11435 via SSH tunnel)." >&2
-    exit 1
-  fi
+require_kubectl() {
+  command -v kubectl >/dev/null 2>&1
 }
 
-tunnel_up() {
-  require_cloudflared
-  check_ollama
+kube_reachable() {
+  require_kubectl || return 1
+  kubectl --context "$KUBE_CONTEXT" get "svc/${KUBE_SVC}" -n "$KUBE_NS" --request-timeout=8s >/dev/null 2>&1
+}
 
-  if [[ -f "$PID_FILE" ]]; then
-    local old_pid
-    old_pid="$(cat "$PID_FILE")"
-    if kill -0 "$old_pid" 2>/dev/null; then
-      echo "Tunnel already running (PID $old_pid)."
-      tunnel_status
-      exit 0
+wait_http() {
+  local url=$1 seconds=${2:-20}
+  for _ in $(seq 1 "$seconds"); do
+    if curl -sf --max-time 1 "${url}/" >/dev/null 2>&1; then
+      return 0
     fi
-    rm -f "$PID_FILE" "$URL_FILE"
+    sleep 1
+  done
+  return 1
+}
+
+kill_pid_file() {
+  local file=$1 label=$2
+  [[ -f "$file" ]] || return 0
+  local pid
+  pid="$(cat "$file" 2>/dev/null || true)"
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    echo "Stopped ${label} (PID ${pid})"
+  fi
+  rm -f "$file"
+}
+
+cleanup_processes() {
+  kill_pid_file "$PF_PID_FILE" "port-forward"
+  kill_pid_file "$CF_PID_FILE" "cloudflared"
+  [[ -n "$WATCHER_PID" ]] && kill "$WATCHER_PID" 2>/dev/null || true
+  [[ -n "$PF_PID" ]] && kill "$PF_PID" 2>/dev/null || true
+}
+
+remove_state_files() {
+  rm -f "$URL_FILE" "$CF_LOG" /tmp/cursor-raider-pf.log
+}
+
+resolve_upstream() {
+  if curl -sf --max-time 2 "http://localhost:${LOCAL_PORT}/" >/dev/null 2>&1; then
+    UPSTREAM_URL="http://localhost:${LOCAL_PORT}"
+    UPSTREAM_MODE="existing port-forward on :${LOCAL_PORT}"
+    PF_PID="$(lsof -ti ":${LOCAL_PORT}" 2>/dev/null | head -1 || true)"
+    [[ -n "$PF_PID" ]] && echo "$PF_PID" >"$PF_PID_FILE"
+    return 0
   fi
 
-  : >"$LOG_FILE"
-  cloudflared tunnel --no-autoupdate --url "$OLLAMA_URL" >>"$LOG_FILE" 2>&1 &
-  local pid=$!
-  echo "$pid" >"$PID_FILE"
-
-  echo "Starting Cloudflare tunnel to ${OLLAMA_URL} (PID $pid)..."
-  local url=""
-  for _ in $(seq 1 60); do
-    if ! kill -0 "$pid" 2>/dev/null; then
-      echo "cloudflared exited. Log:" >&2
-      tail -20 "$LOG_FILE" >&2
-      rm -f "$PID_FILE"
-      exit 1
+  if kube_reachable; then
+    echo "Starting kubectl port-forward → localhost:${LOCAL_PORT} ..."
+    kubectl --context "$KUBE_CONTEXT" port-forward \
+      "svc/${KUBE_SVC}" "${LOCAL_PORT}:${KUBE_SVC_PORT}" \
+      -n "$KUBE_NS" >/tmp/cursor-raider-pf.log 2>&1 &
+    PF_PID=$!
+    echo "$PF_PID" >"$PF_PID_FILE"
+    echo -n "Waiting for localhost:${LOCAL_PORT}..."
+    if wait_http "http://localhost:${LOCAL_PORT}" 20; then
+      echo " ready"
+      UPSTREAM_URL="http://localhost:${LOCAL_PORT}"
+      UPSTREAM_MODE="kubectl port-forward"
+      return 0
     fi
-    url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG_FILE" | head -1 || true)"
+    echo " failed" >&2
+    cat /tmp/cursor-raider-pf.log >&2
+    kill "$PF_PID" 2>/dev/null || true
+    rm -f "$PF_PID_FILE"
+    PF_PID=""
+  fi
+
+  echo "Port-forward unavailable — fallback to NodePort ${OLLAMA_NODEPORT_URL}"
+  if wait_http "$OLLAMA_NODEPORT_URL" 10; then
+    UPSTREAM_URL="$OLLAMA_NODEPORT_URL"
+    UPSTREAM_MODE="direct NodePort (VPN/LAN)"
+    return 0
+  fi
+
+  echo "Ollama not reachable. Connect VPN or check ${OLLAMA_NODEPORT_URL}" >&2
+  return 1
+}
+
+watch_for_url() {
+  rm -f "$URL_FILE"
+  while [[ ! -f "$URL_FILE" ]]; do
+    local url
+    url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$CF_LOG" 2>/dev/null | head -1 || true)"
     if [[ -n "$url" ]]; then
+      echo "$url" >"$URL_FILE"
+      echo ""
+      echo "Tunnel ready (${UPSTREAM_MODE}):"
+      echo "  Public URL : ${url}/v1  (Cursor Settings → Models)"
+      echo ""
+      echo "Next (Cursor quit with Cmd+Q first):"
+      echo "  task cursor-raider-setup"
+      echo ""
+      echo "Stop: Ctrl+C or task cursor-tunnel-down"
       break
     fi
     sleep 1
   done
+}
 
-  if [[ -z "$url" ]]; then
-    echo "Timeout waiting for tunnel URL. Log: $LOG_FILE" >&2
-    kill "$pid" 2>/dev/null || true
-    rm -f "$PID_FILE"
-    exit 1
-  fi
+url_is_live() {
+  local url=$1
+  curl -sf --max-time 8 "${url}/" >/dev/null 2>&1
+}
 
-  echo "$url" >"$URL_FILE"
-  echo ""
-  echo "Tunnel ready:"
-  echo "  Public URL : ${url}"
-  echo "  Cursor URL : ${url}/v1"
-  echo "  PID        : $pid"
-  echo "  Log        : $LOG_FILE"
-  echo ""
-  echo "Next (Cursor quit with Cmd+Q first):"
-  echo "  CURSOR_BASE_URL=${url}/v1 python3 scripts/cursor-raider-model-setup.py"
-  echo ""
-  echo "Stop tunnel: task cursor-tunnel-down"
+tunnel_up() {
+  require_cloudflared
+  resolve_upstream
+  trap 'cleanup_processes' EXIT INT TERM
+
+  : >"$CF_LOG"
+  watch_for_url &
+  WATCHER_PID=$!
+
+  echo "Starting Cloudflare tunnel → ${UPSTREAM_URL} (${UPSTREAM_MODE})"
+  cloudflared tunnel --no-autoupdate --protocol http2 --url "$UPSTREAM_URL" 2>&1 | tee -a "$CF_LOG" &
+  local cf_pid=$!
+  echo "$cf_pid" >"$CF_PID_FILE"
+  wait "$cf_pid"
 }
 
 tunnel_down() {
-  if [[ ! -f "$PID_FILE" ]]; then
-    echo "No tunnel PID file ($PID_FILE)."
-    return 0
-  fi
-  local pid
-  pid="$(cat "$PID_FILE")"
-  if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid" 2>/dev/null || true
-    echo "Stopped tunnel PID $pid"
-  else
-    echo "Tunnel PID $pid not running."
-  fi
-  rm -f "$PID_FILE" "$URL_FILE"
+  cleanup_processes
+  echo "Mac tunnel stopped."
+}
+
+tunnel_cleanup() {
+  tunnel_down
+  remove_state_files
+  echo "Removed /tmp cursor-raider state."
 }
 
 tunnel_status() {
-  if [[ -f "$PID_FILE" ]]; then
-    local pid
-    pid="$(cat "$PID_FILE")"
-    if kill -0 "$pid" 2>/dev/null; then
-      echo "Running (PID $pid)"
+  local pf_state="not running" cf_state="not running" url_state="none"
+
+  if [[ -f "$PF_PID_FILE" ]]; then
+    local pf_pid
+    pf_pid="$(cat "$PF_PID_FILE")"
+    if kill -0 "$pf_pid" 2>/dev/null; then
+      pf_state="running (PID ${pf_pid})"
     else
-      echo "Stale PID file (process not running)."
+      pf_state="stale PID file"
     fi
-  else
-    echo "Not running."
   fi
+
+  if [[ -f "$CF_PID_FILE" ]]; then
+    local cf_pid
+    cf_pid="$(cat "$CF_PID_FILE")"
+    if kill -0 "$cf_pid" 2>/dev/null; then
+      cf_state="running (PID ${cf_pid})"
+    else
+      cf_state="stale PID file"
+    fi
+  fi
+
   if [[ -f "$URL_FILE" ]]; then
-    echo "Public URL: $(cat "$URL_FILE")"
-    echo "Cursor URL: $(cat "$URL_FILE")/v1"
+    local url
+    url="$(tr -d '[:space:]' <"$URL_FILE")"
+    if url_is_live "$url"; then
+      url_state="live: ${url}/v1"
+    else
+      url_state="STALE (tunnel dead?): ${url} — run task cursor-tunnel"
+    fi
   fi
+
+  echo "Port-forward : ${pf_state}"
+  echo "Cloudflared  : ${cf_state}"
+  echo "Public URL   : ${url_state}"
 }
 
 tunnel_url() {
   if [[ -f "$URL_FILE" ]]; then
-    cat "$URL_FILE"
-    exit 0
+    local url
+    url="$(tr -d '[:space:]' <"$URL_FILE")"
+    if url_is_live "$url"; then
+      cat "$URL_FILE"
+      exit 0
+    fi
+    echo "Saved URL is stale. Run: task cursor-tunnel" >&2
+    exit 1
   fi
-  echo "No tunnel URL. Run: task cursor-tunnel" >&2
+  echo "No tunnel URL yet. Run: task cursor-tunnel" >&2
   exit 1
 }
 
 case "${1:-up}" in
   up) tunnel_up ;;
   down) tunnel_down ;;
+  cleanup) tunnel_cleanup ;;
   status) tunnel_status ;;
   url) tunnel_url ;;
   -h|--help|help) usage ;;

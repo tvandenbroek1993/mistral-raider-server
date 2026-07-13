@@ -40,6 +40,9 @@ UI op raider: `http://<node-ip>:31436`. Dropdown wisselt tussen `/nemo`, `/small
 | `values.local.yaml` | Lokale kind-overrides |
 | `kind-cluster.yaml` | kind-cluster `nemo` met port 11435 |
 | `ui/nginx.conf` | `/nemo/`, `/small/` en `/gemma/` upstream routes |
+| `cloudflared/` | Named CF tunnel voor Cursor BYOK (optioneel) |
+
+Cursor tunnel deploy: `task cursor-raider-tunnel-up` (CF_TUNNEL_TOKEN). Down: `task cursor-raider-tunnel-down`.
 
 ## Veiligheid
 

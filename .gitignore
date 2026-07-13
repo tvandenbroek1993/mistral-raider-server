@@ -11,6 +11,11 @@ ansible/inventory.local.ini
 # Kubernetes - bevat private keys, nooit committen
 k8s/kubeconfig.yml
 *.kubeconfig
+k8s/mistral/cloudflared/secret.yaml
+
+# Cursor Raider bridge (lokaal, niet committen)
+.cursor-raider-base-url
+.cursor-raider-proxy-url
 
 # Sensitive files that should never be committed
 *.pem
